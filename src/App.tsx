@@ -11,7 +11,7 @@ import { useColorTransfer } from "@/hooks/useColorTransfer"
 import { cn } from "@/lib/utils"
 
 function App() {
-  const { image, imageUrl, isLoading, error, uploadImage, clearImage } = useImageUpload()
+  const { image, imageUrl, isLoading, error, warning, uploadImage, clearImage } = useImageUpload()
   const {
     selectedLook,
     intensity,
@@ -96,6 +96,13 @@ function App() {
           )}
         </div>
 
+        {/* Warning message for large images */}
+        {warning && imageUrl && (
+          <div className="w-full max-w-md text-center text-sm text-amber-600 bg-amber-50 rounded-lg px-4 py-2 animate-fade-in" role="status">
+            {warning}
+          </div>
+        )}
+
         {/* Controls section - shown when image is loaded */}
         {imageUrl && (
           <div className="w-full flex flex-col items-center gap-6">
@@ -120,14 +127,18 @@ function App() {
                 {showGallery ? "Hide Looks" : "Browse Looks"}
               </Button>
 
-              {/* Export button - visible when image is processed */}
+              {/* Export button - visible when image is processed, disabled while processing */}
               {processedImageUrl && (
                 <Button
                   variant={showExportPanel ? "default" : "ghost"}
                   onClick={() => {
-                    setShowExportPanel(!showExportPanel)
-                    if (!showExportPanel) setShowGallery(false)
+                    if (!isProcessing) {
+                      setShowExportPanel(!showExportPanel)
+                      if (!showExportPanel) setShowGallery(false)
+                    }
                   }}
+                  disabled={isProcessing}
+                  title={isProcessing ? "Wait for processing to complete" : undefined}
                   className="transition-all duration-200"
                 >
                   {showExportPanel ? "Hide Export" : "Export"}

@@ -38,6 +38,7 @@ export function ExportPanel({
   const [selectedPreset, setSelectedPreset] = useState<CropPreset | null>(null)
   const [isExporting, setIsExporting] = useState(false)
   const [exportSuccess, setExportSuccess] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const formatGroupId = useId()
   const cropGroupId = useId()
@@ -95,6 +96,7 @@ export function ExportPanel({
 
     setIsExporting(true)
     setExportSuccess(false)
+    setExportError(null)
     try {
       await exportImage(sourceCanvas, {
         format,
@@ -106,6 +108,8 @@ export function ExportPanel({
       setTimeout(() => setExportSuccess(false), 2000)
     } catch (error) {
       console.error("Export failed:", error)
+      setExportError("Export failed. Please try again.")
+      setTimeout(() => setExportError(null), 3000)
     } finally {
       setIsExporting(false)
     }
@@ -275,12 +279,22 @@ export function ExportPanel({
         </span>
       </div>
 
+      {/* Error message */}
+      {exportError && (
+        <div className="mb-4 text-center text-sm text-destructive bg-destructive/10 rounded-lg px-4 py-2 animate-fade-in" role="alert">
+          {exportError}
+        </div>
+      )}
+
       {/* Export Button with Success Feedback */}
       <Button
         onClick={handleExport}
         disabled={disabled || !sourceCanvas || isExporting}
         aria-busy={isExporting}
-        className="w-full py-3 text-base font-medium"
+        className={cn(
+          "w-full py-3 text-base font-medium",
+          exportSuccess && "bg-green-600 hover:bg-green-600"
+        )}
         size="lg"
       >
         {isExporting ? "Exporting..." : exportSuccess ? "Downloaded!" : "Export Image"}
@@ -289,6 +303,7 @@ export function ExportPanel({
       {/* Screen reader status announcement */}
       <div role="status" className="sr-only" aria-live="polite">
         {exportSuccess && "Image exported successfully"}
+        {exportError && exportError}
       </div>
     </div>
   )
