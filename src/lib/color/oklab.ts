@@ -2,7 +2,7 @@
  * OKLab color space utilities
  * Uses culori for accurate color space conversions
  */
-import { oklab, formatRgb, type Oklab, type Rgb } from "culori"
+import { oklab, formatRgb, type Oklab } from "culori"
 
 /** OKLab color representation */
 export interface OklabColor {
@@ -51,7 +51,7 @@ export function oklabToRgb(l: number, a: number, b: number): RgbColor {
     return { r: 0, g: 0, b: 0 }
   }
 
-  const parts = match[1].split(",").map((p) => parseFloat(p.trim()))
+  const parts = match[1].split(",").map((p: string) => parseFloat(p.trim()))
   const [r, g, b_val] = parts
 
   // Clamp to 0-255 range

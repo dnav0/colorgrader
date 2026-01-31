@@ -22,7 +22,6 @@ export interface ColorStats {
  */
 export function computeColorStats(imageData: ImageData): ColorStats {
   const { data } = imageData
-  const pixelCount = data.length / 4
 
   // First pass: compute means and collect OKLab values
   let sumL = 0
