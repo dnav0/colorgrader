@@ -49,7 +49,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'golden-hour',
     name: 'Golden Hour',
     category: 'warm',
-    thumbnail: '/looks/golden-hour.svg',
+    thumbnail: '/looks/golden-hour.jpg',
     stats: {
       meanL: 0.65,
       meanA: 0.02,
@@ -63,7 +63,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'sunset-lift',
     name: 'Sunset Lift',
     category: 'warm',
-    thumbnail: '/looks/sunset-lift.svg',
+    thumbnail: '/looks/sunset-lift.jpg',
     stats: {
       meanL: 0.55,
       meanA: 0.04,
@@ -79,7 +79,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'cool-steel',
     name: 'Cool Steel',
     category: 'cool',
-    thumbnail: '/looks/cool-steel.svg',
+    thumbnail: '/looks/cool-steel.jpg',
     stats: {
       meanL: 0.50,
       meanA: -0.02,
@@ -93,7 +93,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'morning-mist',
     name: 'Morning Mist',
     category: 'cool',
-    thumbnail: '/looks/morning-mist.svg',
+    thumbnail: '/looks/morning-mist.jpg',
     stats: {
       meanL: 0.60,
       meanA: -0.01,
@@ -109,7 +109,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'punch',
     name: 'Punch',
     category: 'vibrant',
-    thumbnail: '/looks/punch.svg',
+    thumbnail: '/looks/punch.jpg',
     stats: {
       meanL: 0.55,
       meanA: 0.03,
@@ -123,7 +123,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'neon-gym',
     name: 'Neon Gym',
     category: 'vibrant',
-    thumbnail: '/looks/neon-gym.svg',
+    thumbnail: '/looks/neon-gym.jpg',
     stats: {
       meanL: 0.58,
       meanA: 0.05,
@@ -139,7 +139,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'vintage-film',
     name: 'Vintage Film',
     category: 'muted',
-    thumbnail: '/looks/vintage-film.svg',
+    thumbnail: '/looks/vintage-film.jpg',
     stats: {
       meanL: 0.58,
       meanA: 0.01,
@@ -153,7 +153,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     id: 'soft-fade',
     name: 'Soft Fade',
     category: 'muted',
-    thumbnail: '/looks/soft-fade.svg',
+    thumbnail: '/looks/soft-fade.jpg',
     stats: {
       meanL: 0.62,
       meanA: 0.00,
