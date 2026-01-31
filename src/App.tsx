@@ -1,20 +1,38 @@
 import { Shell } from "@/components/layout/Shell"
 import { Button } from "@/components/ui/button"
+import { DropZone } from "@/components/upload/DropZone"
+import { useImageUpload } from "@/hooks/useImageUpload"
 
 function App() {
+  const { image, imageUrl, isLoading, error, uploadImage, clearImage } = useImageUpload()
+
   return (
     <Shell>
-      {/* Placeholder for image preview area - takes 70-90% of available space */}
       <div className="w-full max-w-4xl flex flex-col items-center gap-6">
-        <div className="w-full aspect-[4/3] flex items-center justify-center rounded-xl border-2 border-dashed border-border transition-all duration-200 hover:border-accent/50">
-          <p className="text-muted-foreground text-lg">
-            Drop your photo here
-          </p>
-        </div>
-        {/* Button demonstration */}
+        {/* Show DropZone when no image, or uploaded state when image exists */}
+        {!imageUrl ? (
+          <DropZone
+            onFileSelect={uploadImage}
+            isLoading={isLoading}
+            error={error}
+          />
+        ) : (
+          <div className="w-full aspect-[4/3] flex items-center justify-center rounded-xl border border-border bg-secondary/30">
+            <p className="text-foreground text-lg">
+              Image uploaded: {image?.name}
+            </p>
+          </div>
+        )}
+
+        {/* Action buttons */}
         <div className="flex gap-3">
-          <Button>Upload Photo</Button>
-          <Button variant="ghost">Browse Looks</Button>
+          {imageUrl ? (
+            <Button onClick={clearImage} variant="ghost">
+              Clear
+            </Button>
+          ) : (
+            <Button variant="ghost">Browse Looks</Button>
+          )}
         </div>
       </div>
     </Shell>
