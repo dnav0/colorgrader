@@ -15,7 +15,7 @@ None
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Foundation** - React + Tailwind + shadcn/ui setup with dark mode UI shell
-- [ ] **Phase 2: Upload & Preview** - Drag-drop image upload with instant preview display
+- [x] **Phase 2: Upload & Preview** - Drag-drop image upload with instant preview display
 - [ ] **Phase 3: Color Matching** - OKLab matching engine, reference looks, intensity slider
 - [ ] **Phase 4: Export & Polish** - High-res export, mobile responsive, animations
 
@@ -38,8 +38,8 @@ Plans:
 **Plans**: TBD
 
 Plans:
-- [ ] 02-01: Drag-drop upload component with validation
-- [ ] 02-02: Image preview and side-by-side comparison view
+- [x] 02-01: Drag-drop upload component with validation
+- [x] 02-02: Image preview and side-by-side comparison view
 
 ### Phase 3: Color Matching
 **Goal**: Build OKLab-based color matching with 20-30 curated reference looks, custom reference upload, intensity slider, and auto-suggestions
@@ -72,6 +72,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 2/2 | Complete | 2026-01-31 |
-| 2. Upload & Preview | 0/2 | Not started | - |
+| 2. Upload & Preview | 2/2 | Complete | 2026-01-31 |
 | 3. Color Matching | 0/3 | Not started | - |
 | 4. Export & Polish | 0/3 | Not started | - |
