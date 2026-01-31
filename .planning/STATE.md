@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-01-31)
 
 **Core value:** Quick, lazy color consistency for IG-style photos that feels premium and builds trust through beautiful, natural-looking results.
-**Current focus:** Phase 3 — Color Matching (in progress)
+**Current focus:** Phase 4 — Export & Polish (in progress)
 
 ## Current Position
 
-Phase: 3 of 4 (Color Matching) - COMPLETE
-Plan: 03-03 complete, phase complete
-Status: Full color matching integrated with intensity control
-Last activity: 2026-01-31 — Phase 03 completed
+Phase: 4 of 4 (Export & Polish) - IN PROGRESS
+Plan: 04-01 complete
+Status: Export utilities and ExportPanel with IG presets
+Last activity: 2026-01-31 — Plan 04-01 completed
 
-Progress: ███████░░░ 70% (7/10 plans)
+Progress: ████████░░ 80% (8/10 plans)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 7
-- Average duration: ~12.1 minutes
-- Total execution time: ~85 minutes
+- Total plans completed: 8
+- Average duration: ~11.9 minutes
+- Total execution time: ~95 minutes
 
 **By Phase:**
 
@@ -30,9 +30,10 @@ Progress: ███████░░░ 70% (7/10 plans)
 | 1 Foundation | 2/2 | ~25 min | ~12.5 min |
 | 2 Upload & Preview | 2/2 | ~25 min | ~12.5 min |
 | 3 Color Matching | 3/3 | ~35 min | ~11.7 min |
+| 4 Export & Polish | 1/2 | ~10 min | ~10 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-02 (~15 min), 03-01 (~10 min), 03-02 (~10 min), 03-03 (~15 min)
+- Last 5 plans: 03-01 (~10 min), 03-02 (~10 min), 03-03 (~15 min), 04-01 (~10 min)
 - Trend: On pace
 
 ## Accumulated Context
@@ -52,6 +53,8 @@ Recent decisions affecting current work:
 - culori library for OKLab color conversions (tree-shakeable)
 - Reinhard algorithm with std ratio clamp at 2.0 to prevent over-saturation
 - Web Worker for non-blocking image processing
+- Native Canvas toBlob API for memory-efficient export
+- Center-crop algorithm for IG aspect ratio presets
 
 ### Deferred Issues
 
@@ -68,7 +71,7 @@ None.
 ## Session Continuity
 
 Last session: 2026-01-31
-Stopped at: Plan 03-02 complete
+Stopped at: Plan 04-01 complete
 Resume file: None
 
 ### Phase 01 Completion Summary
@@ -124,3 +127,16 @@ Color matching deliverables:
 - useColorTransfer hook with debounced processing
 - Full App.tsx integration with loading states
 - User-approved end-to-end color matching experience
+
+### Phase 04 Progress
+
+Plan 04-01 completed:
+- Plan 04-01: Export utilities and ExportPanel (commits 93ac0c5, f5847c9)
+
+Export & Polish deliverables (so far):
+- IG crop presets: Square (1:1), Portrait (4:5), Tall (3:4), Story (9:16)
+- Export utilities with center-crop and memory-safe download
+- ExportPanel component with VSCO-style minimal interface
+- Format toggle (PNG/JPEG), quality slider, crop preset buttons
+- Estimated file size display
+- Canvas access via getProcessedCanvas hook method
