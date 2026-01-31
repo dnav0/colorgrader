@@ -108,8 +108,23 @@ function App() {
 
         {/* Browse Looks button - shown when no image (for discovery) */}
         {!imageUrl && (
-          <div className="flex gap-3">
-            <Button variant="ghost">Browse Looks</Button>
+          <div className="w-full flex flex-col items-center gap-6">
+            <Button
+              variant={showGallery ? "default" : "ghost"}
+              onClick={() => setShowGallery(!showGallery)}
+            >
+              {showGallery ? "Hide Looks" : "Browse Looks"}
+            </Button>
+
+            {/* Looks gallery - preview before upload */}
+            {showGallery && (
+              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
+                <LooksGallery
+                  onSelectLook={handleSelectLook}
+                  selectedLookId={selectedLook?.id}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
