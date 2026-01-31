@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect, useRef, useId } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { IG_PRESETS, exportImage } from "@/lib/export"
@@ -37,6 +37,27 @@ export function ExportPanel({
   const [quality, setQuality] = useState(92)
   const [selectedPreset, setSelectedPreset] = useState<CropPreset | null>(null)
   const [isExporting, setIsExporting] = useState(false)
+  const [exportSuccess, setExportSuccess] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const formatGroupId = useId()
+  const cropGroupId = useId()
+
+  // Focus first interactive element when panel opens
+  useEffect(() => {
+    const firstButton = panelRef.current?.querySelector("button")
+    firstButton?.focus()
+  }, [])
+
+  // Handle Escape key to close panel
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose()
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown)
+    return () => document.removeEventListener("keydown", handleKeyDown)
+  }, [onClose])
 
   // Estimate file size based on format and canvas dimensions
   const estimateSize = (): string => {
@@ -73,12 +94,16 @@ export function ExportPanel({
     if (!sourceCanvas || disabled) return
 
     setIsExporting(true)
+    setExportSuccess(false)
     try {
       await exportImage(sourceCanvas, {
         format,
         quality,
         preset: selectedPreset ?? undefined,
       })
+      // Show success feedback
+      setExportSuccess(true)
+      setTimeout(() => setExportSuccess(false), 2000)
     } catch (error) {
       console.error("Export failed:", error)
     } finally {
@@ -93,6 +118,9 @@ export function ExportPanel({
 
   return (
     <div
+      ref={panelRef}
+      role="dialog"
+      aria-label="Export image options"
       className={cn(
         "w-full max-w-md mx-auto p-6 rounded-xl bg-card border border-border shadow-sm",
         className
@@ -123,17 +151,20 @@ export function ExportPanel({
         </button>
       </div>
 
-      {/* Format Toggle */}
+      {/* Format Toggle - Radio Group */}
       <div className="mb-6">
-        <label className="block text-sm font-medium text-foreground mb-2">
+        <div id={formatGroupId} className="block text-sm font-medium text-foreground mb-2">
           Format
-        </label>
-        <div className="flex gap-2">
+        </div>
+        <div role="radiogroup" aria-labelledby={formatGroupId} className="flex gap-2">
           <button
             type="button"
+            role="radio"
+            aria-checked={format === "jpeg"}
             onClick={() => setFormat("jpeg")}
             className={cn(
               "flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               format === "jpeg"
                 ? "bg-primary text-primary-foreground"
                 : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -144,9 +175,12 @@ export function ExportPanel({
           </button>
           <button
             type="button"
+            role="radio"
+            aria-checked={format === "png"}
             onClick={() => setFormat("png")}
             className={cn(
               "flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               format === "png"
                 ? "bg-primary text-primary-foreground"
                 : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -207,19 +241,22 @@ export function ExportPanel({
         </div>
       )}
 
-      {/* Crop Preset Buttons */}
+      {/* Crop Preset Buttons - Radio Group */}
       <div className="mb-6">
-        <label className="block text-sm font-medium text-foreground mb-2">
+        <div id={cropGroupId} className="block text-sm font-medium text-foreground mb-2">
           Crop
-        </label>
-        <div className="flex flex-wrap gap-2">
+        </div>
+        <div role="radiogroup" aria-labelledby={cropGroupId} className="flex flex-wrap gap-2">
           {presetOptions.map(({ preset, label }) => (
             <button
               key={preset?.id ?? "original"}
               type="button"
+              role="radio"
+              aria-checked={(selectedPreset?.id ?? null) === (preset?.id ?? null)}
               onClick={() => setSelectedPreset(preset)}
               className={cn(
                 "py-1.5 px-3 rounded-lg text-xs font-medium transition-all",
+                "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 (selectedPreset?.id ?? null) === (preset?.id ?? null)
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:bg-muted/80"
@@ -238,15 +275,21 @@ export function ExportPanel({
         </span>
       </div>
 
-      {/* Export Button */}
+      {/* Export Button with Success Feedback */}
       <Button
         onClick={handleExport}
         disabled={disabled || !sourceCanvas || isExporting}
+        aria-busy={isExporting}
         className="w-full py-3 text-base font-medium"
         size="lg"
       >
-        {isExporting ? "Exporting..." : "Export Image"}
+        {isExporting ? "Exporting..." : exportSuccess ? "Downloaded!" : "Export Image"}
       </Button>
+
+      {/* Screen reader status announcement */}
+      <div role="status" className="sr-only" aria-live="polite">
+        {exportSuccess && "Image exported successfully"}
+      </div>
     </div>
   )
 }

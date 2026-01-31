@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from "react"
+import { useState, useRef, useCallback, useEffect, useId } from "react"
 import { cn } from "@/lib/utils"
 
 interface DropZoneProps {
@@ -12,6 +12,8 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
   const [isDragOver, setIsDragOver] = useState(false)
   const [showError, setShowError] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const errorId = useId()
+  const statusId = useId()
 
   // Show error state briefly then reset
   useEffect(() => {
@@ -60,6 +62,14 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
     inputRef.current?.click()
   }, [])
 
+  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    // Trigger file picker on Enter or Space
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      inputRef.current?.click()
+    }
+  }, [])
+
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (files && files.length > 0) {
@@ -73,9 +83,23 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
   const isErrorState = showError && error
   const isDragging = isDragOver && !isLoading && !isErrorState
 
+  // Status text for screen reader announcements
+  const statusText = isLoading
+    ? "Processing image..."
+    : isDragging
+    ? "Release to upload image"
+    : isErrorState
+    ? error
+    : null
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label="Upload image, drag and drop or click to browse"
+      aria-describedby={isErrorState ? errorId : undefined}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
@@ -95,9 +119,15 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
         isLoading && "animate-pulse cursor-wait border-accent/50",
         // Error state with shake animation
         isErrorState && "border-destructive bg-destructive/5 animate-shake",
+        // Focus visible styles for keyboard navigation
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         className
       )}
     >
+      {/* Screen reader live region for status announcements */}
+      <span id={statusId} className="sr-only" aria-live="polite" aria-atomic="true">
+        {statusText}
+      </span>
       {/* Hidden file input */}
       <input
         ref={inputRef}
@@ -132,7 +162,7 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
         {isLoading ? (
           <p className="text-muted-foreground text-base sm:text-lg">Processing...</p>
         ) : isErrorState ? (
-          <p className="text-destructive text-base sm:text-lg">{error}</p>
+          <p id={errorId} role="alert" className="text-destructive text-base sm:text-lg">{error}</p>
         ) : isDragging ? (
           <p className="text-accent text-base sm:text-lg font-medium">Release to upload</p>
         ) : (

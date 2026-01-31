@@ -42,6 +42,8 @@ export function LooksGallery({
 
       {/* Horizontal scrolling container */}
       <div
+        role="listbox"
+        aria-label="Color look presets"
         className={cn(
           "flex gap-4 sm:gap-6 overflow-x-auto pb-4 px-1",
           "snap-x snap-mandatory",
@@ -94,6 +96,9 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
   return (
     <button
       type="button"
+      role="option"
+      aria-selected={isSelected}
+      aria-label={`${look.name} color look`}
       onClick={onSelect}
       className={cn(
         // Base styles
@@ -102,7 +107,9 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
         // Touch-friendly sizing - minimum 80px (exceeds 44px guideline)
         "min-w-[80px] sm:min-w-[100px]",
         // Active state feedback for touch
-        "active:scale-95 transition-transform duration-100"
+        "active:scale-95 transition-transform duration-100",
+        // Focus visible styles for keyboard navigation
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-lg"
       )}
     >
       {/* Thumbnail container - touch-friendly minimum size */}

@@ -58,6 +58,11 @@ export function IntensitySlider({
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         disabled={disabled}
+        aria-label="Color transfer intensity"
+        aria-valuenow={value}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuetext={`${value}%`}
         className={cn(
           // Base styles - increased height on mobile for easier touch
           "w-full h-3 sm:h-2 rounded-full appearance-none cursor-pointer",

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Shell } from "@/components/layout/Shell"
 import { Button } from "@/components/ui/button"
 import { DropZone } from "@/components/upload/DropZone"
@@ -26,6 +26,19 @@ function App() {
   // Gallery and export panel visibility state
   const [showGallery, setShowGallery] = useState(false)
   const [showExportPanel, setShowExportPanel] = useState(false)
+
+  // Close panels on Escape key
+  const handleEscape = useCallback((e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      if (showGallery) setShowGallery(false)
+      if (showExportPanel) setShowExportPanel(false)
+    }
+  }, [showGallery, showExportPanel])
+
+  useEffect(() => {
+    document.addEventListener("keydown", handleEscape)
+    return () => document.removeEventListener("keydown", handleEscape)
+  }, [handleEscape])
 
   // Display the processed image when available, otherwise show original
   const displayImageUrl = processedImageUrl || imageUrl
@@ -57,7 +70,7 @@ function App() {
               error={error}
             />
           ) : (
-            <div className="relative">
+            <div className="relative" aria-busy={isProcessing} aria-live="polite">
               <ImagePreview
                 src={displayImageUrl!}
                 fileName={image?.name}
@@ -75,6 +88,10 @@ function App() {
                   </div>
                 </div>
               )}
+              {/* Screen reader announcement for processing state */}
+              <span className="sr-only" role="status">
+                {isProcessing ? "Processing image, please wait..." : ""}
+              </span>
             </div>
           )}
         </div>
