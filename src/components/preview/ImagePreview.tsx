@@ -28,6 +28,8 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
         "relative w-full max-w-4xl rounded-xl shadow-sm overflow-hidden bg-secondary/30 group",
         // Responsive aspect ratio - slightly taller on mobile for better fit
         "aspect-[3/4] sm:aspect-[4/3]",
+        // Entrance animation
+        "animate-scale-in",
         className
       )}
     >
@@ -37,7 +39,9 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
         alt={fileName || "Uploaded image"}
         onLoad={handleImageLoad}
         className={cn(
-          "w-full h-full object-contain transition-opacity duration-300",
+          "w-full h-full object-contain",
+          // Smooth fade-in transition
+          "transition-opacity duration-300 ease-out",
           isLoaded ? "opacity-100" : "opacity-0"
         )}
       />

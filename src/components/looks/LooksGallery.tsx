@@ -35,7 +35,7 @@ export function LooksGallery({
   const categoryOrder: LookCategory[] = ['warm', 'cool', 'vibrant', 'muted']
 
   return (
-    <div className={cn("w-full relative", className)}>
+    <div className={cn("w-full relative animate-slide-up", className)}>
       {/* Fade edges to hint scrollability on mobile */}
       <div className="absolute left-0 top-0 bottom-4 w-4 bg-gradient-to-r from-background to-transparent pointer-events-none z-10 sm:hidden" />
       <div className="absolute right-0 top-0 bottom-4 w-4 bg-gradient-to-l from-background to-transparent pointer-events-none z-10 sm:hidden" />
@@ -46,7 +46,9 @@ export function LooksGallery({
           "flex gap-4 sm:gap-6 overflow-x-auto pb-4 px-1",
           "snap-x snap-mandatory",
           "scrollbar-thin",
-          "[-webkit-overflow-scrolling:touch]"
+          "[-webkit-overflow-scrolling:touch]",
+          // Smooth scroll behavior
+          "scroll-smooth"
         )}
       >
         {categoryOrder.map((category) => {
@@ -110,11 +112,11 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
           "w-[80px] h-[80px] sm:w-[100px] sm:h-[100px]",
           // Shape and overflow
           "rounded-lg overflow-hidden",
-          // Border and ring for selection
-          "ring-2 transition-all duration-200",
+          // Border and ring for selection - smooth transitions
+          "ring-2 transition-all duration-200 ease-out",
           isSelected
-            ? "ring-accent ring-offset-2 ring-offset-background scale-[1.02]"
-            : "ring-transparent",
+            ? "ring-accent ring-offset-2 ring-offset-background scale-[1.02] shadow-md"
+            : "ring-transparent shadow-none",
           // Hover effects - subtle on desktop
           "sm:group-hover:scale-105 sm:group-hover:shadow-md"
         )}
@@ -122,7 +124,11 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
         <img
           src={look.thumbnail}
           alt={look.name}
-          className="w-full h-full object-cover"
+          className={cn(
+            "w-full h-full object-cover",
+            // Smooth image transitions
+            "transition-transform duration-200 ease-out"
+          )}
           loading="lazy"
         />
       </div>

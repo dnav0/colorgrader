@@ -82,7 +82,9 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
       onDrop={handleDrop}
       className={cn(
         // Base styles - mobile-first with 44px min touch area
-        "relative w-full aspect-[4/3] flex flex-col items-center justify-center gap-2 sm:gap-3 rounded-xl border-2 border-dashed cursor-pointer transition-all duration-200",
+        "relative w-full aspect-[4/3] flex flex-col items-center justify-center gap-2 sm:gap-3 rounded-xl border-2 border-dashed cursor-pointer",
+        // Smooth transitions for all states
+        "transition-all duration-200 ease-out",
         // Touch-friendly min height on mobile
         "min-h-[200px] sm:min-h-0",
         // Default state
@@ -91,8 +93,8 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
         isDragging && "border-accent bg-accent/5 scale-[1.02] shadow-lg shadow-accent/10",
         // Loading state
         isLoading && "animate-pulse cursor-wait border-accent/50",
-        // Error state
-        isErrorState && "border-destructive bg-destructive/5",
+        // Error state with shake animation
+        isErrorState && "border-destructive bg-destructive/5 animate-shake",
         className
       )}
     >
