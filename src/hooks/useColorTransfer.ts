@@ -17,6 +17,8 @@ interface UseColorTransferReturn {
   setIntensity: (value: number) => void
   /** Reset to initial state */
   reset: () => void
+  /** Get the processed canvas for export (null if no processed image) */
+  getProcessedCanvas: () => HTMLCanvasElement | null
 }
 
 /**
@@ -41,6 +43,7 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
 
   // Refs for cleanup and debouncing
   const processedUrlRef = useRef<string | null>(null)
+  const processedCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const processingAbortRef = useRef<boolean>(false)
 
@@ -101,6 +104,9 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
 
       // Put processed data back on canvas
       ctx.putImageData(processedData, 0, 0)
+
+      // Store canvas reference for export
+      processedCanvasRef.current = canvas
 
       // Convert to blob and create object URL
       const blob = await new Promise<Blob>((resolve, reject) => {
@@ -166,11 +172,19 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
     // Cleanup processed URL
     cleanupProcessedUrl()
 
+    // Clear canvas ref
+    processedCanvasRef.current = null
+
     // Reset state
     setSelectedLook(null)
     setIntensityState(75)
     setProcessedImageUrl(null)
   }, [cleanupProcessedUrl])
+
+  // Get the processed canvas for export
+  const getProcessedCanvas = useCallback(() => {
+    return processedCanvasRef.current
+  }, [])
 
   // Reset when source image changes
   useEffect(() => {
@@ -197,5 +211,6 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
     selectLook,
     setIntensity,
     reset,
+    getProcessedCanvas,
   }
 }

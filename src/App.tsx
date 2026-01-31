@@ -5,6 +5,7 @@ import { DropZone } from "@/components/upload/DropZone"
 import { ImagePreview } from "@/components/preview/ImagePreview"
 import { LooksGallery } from "@/components/looks/LooksGallery"
 import { IntensitySlider } from "@/components/controls/IntensitySlider"
+import { ExportPanel } from "@/components/export/ExportPanel"
 import { useImageUpload } from "@/hooks/useImageUpload"
 import { useColorTransfer } from "@/hooks/useColorTransfer"
 import { cn } from "@/lib/utils"
@@ -19,10 +20,12 @@ function App() {
     selectLook,
     setIntensity,
     reset: resetColorTransfer,
+    getProcessedCanvas,
   } = useColorTransfer(imageUrl)
 
-  // Gallery visibility state
+  // Gallery and export panel visibility state
   const [showGallery, setShowGallery] = useState(false)
+  const [showExportPanel, setShowExportPanel] = useState(false)
 
   // Display the processed image when available, otherwise show original
   const displayImageUrl = processedImageUrl || imageUrl
@@ -32,6 +35,7 @@ function App() {
     resetColorTransfer()
     clearImage()
     setShowGallery(false)
+    setShowExportPanel(false)
   }
 
   // Handle look selection
@@ -85,14 +89,34 @@ function App() {
               disabled={!selectedLook}
             />
 
-            {/* Browse Looks button - toggles gallery */}
-            <Button
-              variant={showGallery ? "default" : "ghost"}
-              onClick={() => setShowGallery(!showGallery)}
-              className="transition-all duration-200"
-            >
-              {showGallery ? "Hide Looks" : "Browse Looks"}
-            </Button>
+            {/* Action buttons */}
+            <div className="flex gap-3">
+              {/* Browse Looks button - toggles gallery */}
+              <Button
+                variant={showGallery ? "default" : "ghost"}
+                onClick={() => {
+                  setShowGallery(!showGallery)
+                  if (!showGallery) setShowExportPanel(false)
+                }}
+                className="transition-all duration-200"
+              >
+                {showGallery ? "Hide Looks" : "Browse Looks"}
+              </Button>
+
+              {/* Export button - visible when image is processed */}
+              {processedImageUrl && (
+                <Button
+                  variant={showExportPanel ? "default" : "ghost"}
+                  onClick={() => {
+                    setShowExportPanel(!showExportPanel)
+                    if (!showExportPanel) setShowGallery(false)
+                  }}
+                  className="transition-all duration-200"
+                >
+                  {showExportPanel ? "Hide Export" : "Export"}
+                </Button>
+              )}
+            </div>
 
             {/* Looks gallery - shown when toggled */}
             {showGallery && (
@@ -100,6 +124,17 @@ function App() {
                 <LooksGallery
                   onSelectLook={handleSelectLook}
                   selectedLookId={selectedLook?.id}
+                />
+              </div>
+            )}
+
+            {/* Export panel - shown when toggled */}
+            {showExportPanel && (
+              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
+                <ExportPanel
+                  sourceCanvas={getProcessedCanvas()}
+                  onClose={() => setShowExportPanel(false)}
+                  disabled={!processedImageUrl}
                 />
               </div>
             )}
