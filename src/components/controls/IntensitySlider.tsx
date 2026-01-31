@@ -28,12 +28,12 @@ export function IntensitySlider({
 }: IntensitySliderProps) {
   return (
     <div className={cn("w-full max-w-md", className)}>
-      {/* Label and value display */}
-      <div className="flex items-center justify-between mb-2">
+      {/* Label and value display - responsive text */}
+      <div className="flex items-center justify-between mb-2 sm:mb-3">
         <label
           htmlFor="intensity-slider"
           className={cn(
-            "text-sm font-medium",
+            "text-xs sm:text-sm font-medium",
             disabled ? "text-muted-foreground/50" : "text-foreground"
           )}
         >
@@ -41,7 +41,7 @@ export function IntensitySlider({
         </label>
         <span
           className={cn(
-            "text-sm tabular-nums",
+            "text-xs sm:text-sm tabular-nums",
             disabled ? "text-muted-foreground/50" : "text-muted-foreground"
           )}
         >
@@ -49,7 +49,7 @@ export function IntensitySlider({
         </span>
       </div>
 
-      {/* Custom styled range input */}
+      {/* Custom styled range input - larger touch target on mobile */}
       <input
         id="intensity-slider"
         type="range"
@@ -59,26 +59,29 @@ export function IntensitySlider({
         onChange={(e) => onChange(Number(e.target.value))}
         disabled={disabled}
         className={cn(
-          // Base styles
-          "w-full h-2 rounded-full appearance-none cursor-pointer",
+          // Base styles - increased height on mobile for easier touch
+          "w-full h-3 sm:h-2 rounded-full appearance-none cursor-pointer",
           // Track styling
           "bg-stone-200",
           // Disabled state
           disabled && "opacity-50 cursor-not-allowed",
-          // Custom slider thumb - using Tailwind arbitrary value for accent color
+          // Custom slider thumb - larger on touch devices (minimum 44px effective area)
           "[&::-webkit-slider-thumb]:appearance-none",
-          "[&::-webkit-slider-thumb]:w-5",
-          "[&::-webkit-slider-thumb]:h-5",
+          "[&::-webkit-slider-thumb]:w-7",
+          "[&::-webkit-slider-thumb]:h-7",
+          "[&::-webkit-slider-thumb]:sm:w-5",
+          "[&::-webkit-slider-thumb]:sm:h-5",
           "[&::-webkit-slider-thumb]:rounded-full",
           "[&::-webkit-slider-thumb]:bg-primary",
           "[&::-webkit-slider-thumb]:shadow-md",
           "[&::-webkit-slider-thumb]:transition-transform",
           "[&::-webkit-slider-thumb]:duration-150",
           "[&::-webkit-slider-thumb]:hover:scale-110",
-          // Firefox thumb
+          "[&::-webkit-slider-thumb]:active:scale-95",
+          // Firefox thumb - larger for touch
           "[&::-moz-range-thumb]:appearance-none",
-          "[&::-moz-range-thumb]:w-5",
-          "[&::-moz-range-thumb]:h-5",
+          "[&::-moz-range-thumb]:w-7",
+          "[&::-moz-range-thumb]:h-7",
           "[&::-moz-range-thumb]:rounded-full",
           "[&::-moz-range-thumb]:bg-primary",
           "[&::-moz-range-thumb]:border-0",
@@ -86,7 +89,8 @@ export function IntensitySlider({
           // Firefox track
           "[&::-moz-range-track]:bg-stone-200",
           "[&::-moz-range-track]:rounded-full",
-          "[&::-moz-range-track]:h-2",
+          "[&::-moz-range-track]:h-3",
+          "[&::-moz-range-track]:sm:h-2",
           // Focus ring
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         )}

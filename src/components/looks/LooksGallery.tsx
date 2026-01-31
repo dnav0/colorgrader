@@ -35,11 +35,15 @@ export function LooksGallery({
   const categoryOrder: LookCategory[] = ['warm', 'cool', 'vibrant', 'muted']
 
   return (
-    <div className={cn("w-full", className)}>
+    <div className={cn("w-full relative", className)}>
+      {/* Fade edges to hint scrollability on mobile */}
+      <div className="absolute left-0 top-0 bottom-4 w-4 bg-gradient-to-r from-background to-transparent pointer-events-none z-10 sm:hidden" />
+      <div className="absolute right-0 top-0 bottom-4 w-4 bg-gradient-to-l from-background to-transparent pointer-events-none z-10 sm:hidden" />
+
       {/* Horizontal scrolling container */}
       <div
         className={cn(
-          "flex gap-6 overflow-x-auto pb-4",
+          "flex gap-4 sm:gap-6 overflow-x-auto pb-4 px-1",
           "snap-x snap-mandatory",
           "scrollbar-thin",
           "[-webkit-overflow-scrolling:touch]"
@@ -50,14 +54,14 @@ export function LooksGallery({
           if (!looks || looks.length === 0) return null
 
           return (
-            <div key={category} className="flex-shrink-0 snap-start">
-              {/* Category heading */}
-              <h3 className="text-xs font-medium text-muted-foreground mb-2 px-1">
+            <div key={category} className="flex-shrink-0 snap-start first:pl-0 last:pr-4">
+              {/* Category heading - responsive text */}
+              <h3 className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1.5 sm:mb-2 px-1">
                 {CATEGORY_LABELS[category]}
               </h3>
 
               {/* Looks in this category */}
-              <div className="flex gap-3">
+              <div className="flex gap-2 sm:gap-3">
                 {looks.map((look) => (
                   <LookCard
                     key={look.id}
@@ -91,26 +95,28 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
       onClick={onSelect}
       className={cn(
         // Base styles
-        "flex flex-col items-center gap-1.5",
+        "flex flex-col items-center gap-1 sm:gap-1.5",
         "group cursor-pointer",
-        // Touch-friendly sizing (min 44px tap target)
-        "min-w-[80px] sm:min-w-[100px]"
+        // Touch-friendly sizing - minimum 80px (exceeds 44px guideline)
+        "min-w-[80px] sm:min-w-[100px]",
+        // Active state feedback for touch
+        "active:scale-95 transition-transform duration-100"
       )}
     >
-      {/* Thumbnail container */}
+      {/* Thumbnail container - touch-friendly minimum size */}
       <div
         className={cn(
-          // Size - responsive
-          "w-20 h-20 sm:w-[100px] sm:h-[100px]",
+          // Size - responsive, minimum 80px on mobile for easy tapping
+          "w-[80px] h-[80px] sm:w-[100px] sm:h-[100px]",
           // Shape and overflow
           "rounded-lg overflow-hidden",
           // Border and ring for selection
           "ring-2 transition-all duration-200",
           isSelected
-            ? "ring-accent ring-offset-2 ring-offset-background"
+            ? "ring-accent ring-offset-2 ring-offset-background scale-[1.02]"
             : "ring-transparent",
-          // Hover effects
-          "group-hover:scale-105 group-hover:shadow-md"
+          // Hover effects - subtle on desktop
+          "sm:group-hover:scale-105 sm:group-hover:shadow-md"
         )}
       >
         <img
@@ -121,10 +127,10 @@ function LookCard({ look, isSelected, onSelect }: LookCardProps) {
         />
       </div>
 
-      {/* Look name */}
+      {/* Look name - responsive text */}
       <span
         className={cn(
-          "text-xs text-center",
+          "text-[10px] sm:text-xs text-center leading-tight",
           "transition-colors duration-200",
           isSelected ? "text-foreground font-medium" : "text-muted-foreground",
           "group-hover:text-foreground"

@@ -24,7 +24,10 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
   return (
     <div
       className={cn(
-        "relative w-full max-w-4xl aspect-[4/3] rounded-xl shadow-sm overflow-hidden bg-secondary/30 group",
+        // Mobile-first: full width on small screens, constrained on larger
+        "relative w-full max-w-4xl rounded-xl shadow-sm overflow-hidden bg-secondary/30 group",
+        // Responsive aspect ratio - slightly taller on mobile for better fit
+        "aspect-[3/4] sm:aspect-[4/3]",
         className
       )}
     >
@@ -46,40 +49,50 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
         </div>
       )}
 
-      {/* Overlay bar at bottom - semi-transparent, minimal */}
+      {/* Overlay bar at bottom - semi-transparent, mobile-friendly */}
       <div
         className={cn(
-          "absolute bottom-0 left-0 right-0 px-4 py-3 bg-gradient-to-t from-black/50 to-transparent",
-          "flex items-center justify-between gap-3",
+          "absolute bottom-0 left-0 right-0 px-3 sm:px-4 py-2 sm:py-3 bg-gradient-to-t from-black/50 to-transparent",
+          "flex items-center justify-between gap-2 sm:gap-3",
           "transition-opacity duration-200",
           // On desktop: fade in on hover; on mobile: always visible
           "opacity-100 md:opacity-0 md:group-hover:opacity-100"
         )}
       >
-        {/* File name - truncated, muted color */}
-        <span className="text-sm text-white/80 truncate flex-1">
+        {/* File name - truncated, muted color, hidden on smallest screens */}
+        <span className="text-xs sm:text-sm text-white/80 truncate flex-1 hidden xs:block sm:block">
           {displayName}
         </span>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Action buttons - touch-friendly sizing */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
           {/* Show Original button - disabled for now */}
           <Button
             variant="ghost"
             size="sm"
             disabled
             title="Coming soon"
-            className="text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-50"
+            className={cn(
+              "text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-50",
+              // Minimum 44px touch target
+              "min-h-[44px] min-w-[44px] px-2 sm:px-3"
+            )}
           >
-            Show Original
+            <span className="hidden sm:inline">Show Original</span>
+            <span className="sm:hidden">Original</span>
           </Button>
 
-          {/* Clear button */}
+          {/* Clear button - minimum 44px touch target */}
           <Button
             variant="ghost"
             size="sm"
             onClick={onClear}
-            className="text-white/70 hover:text-white hover:bg-white/10"
+            className={cn(
+              "text-white/70 hover:text-white hover:bg-white/10",
+              // Minimum 44px touch target
+              "min-h-[44px] min-w-[44px] px-2 sm:px-3",
+              "transition-transform duration-150 active:scale-95"
+            )}
           >
             Clear
           </Button>

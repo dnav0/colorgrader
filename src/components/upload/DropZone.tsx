@@ -81,12 +81,14 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       className={cn(
-        // Base styles
-        "relative w-full aspect-[4/3] md:aspect-[4/3] flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed cursor-pointer transition-all duration-200",
+        // Base styles - mobile-first with 44px min touch area
+        "relative w-full aspect-[4/3] flex flex-col items-center justify-center gap-2 sm:gap-3 rounded-xl border-2 border-dashed cursor-pointer transition-all duration-200",
+        // Touch-friendly min height on mobile
+        "min-h-[200px] sm:min-h-0",
         // Default state
         "border-border bg-secondary/30 hover:border-accent/50 hover:bg-secondary/50",
-        // Drag over state - warm glow effect
-        isDragging && "border-accent bg-accent/5 scale-[1.01] shadow-lg shadow-accent/10",
+        // Drag over state - warm glow effect with scale
+        isDragging && "border-accent bg-accent/5 scale-[1.02] shadow-lg shadow-accent/10",
         // Loading state
         isLoading && "animate-pulse cursor-wait border-accent/50",
         // Error state
@@ -103,10 +105,10 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
         className="hidden"
       />
 
-      {/* Upload icon */}
+      {/* Upload icon - responsive sizing */}
       <svg
         className={cn(
-          "w-12 h-12 transition-all duration-200",
+          "w-10 h-10 sm:w-12 sm:h-12 transition-all duration-200",
           isDragging ? "text-accent scale-110" : "text-muted-foreground/50",
           isErrorState && "text-destructive/50",
           isLoading && "text-accent/50"
@@ -123,25 +125,25 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
         />
       </svg>
 
-      {/* Text content */}
+      {/* Text content - responsive text sizing */}
       <div className="text-center px-4">
         {isLoading ? (
-          <p className="text-muted-foreground text-lg">Processing...</p>
+          <p className="text-muted-foreground text-base sm:text-lg">Processing...</p>
         ) : isErrorState ? (
-          <p className="text-destructive text-lg">{error}</p>
+          <p className="text-destructive text-base sm:text-lg">{error}</p>
         ) : isDragging ? (
-          <p className="text-accent text-lg font-medium">Release to upload</p>
+          <p className="text-accent text-base sm:text-lg font-medium">Release to upload</p>
         ) : (
           <>
-            <p className="text-muted-foreground text-lg">Drop your photo here</p>
-            <p className="text-muted-foreground/60 text-sm mt-1">or click to browse</p>
+            <p className="text-muted-foreground text-base sm:text-lg">Drop your photo here</p>
+            <p className="text-muted-foreground/60 text-xs sm:text-sm mt-1">or click to browse</p>
           </>
         )}
       </div>
 
-      {/* Subtle format hint */}
+      {/* Subtle format hint - responsive text */}
       {!isLoading && !isErrorState && !isDragging && (
-        <p className="text-muted-foreground/40 text-xs">JPG or PNG, up to 50MB</p>
+        <p className="text-muted-foreground/40 text-[10px] sm:text-xs">JPG or PNG, up to 50MB</p>
       )}
     </div>
   )
