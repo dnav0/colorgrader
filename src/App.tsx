@@ -1,6 +1,7 @@
 import { Shell } from "@/components/layout/Shell"
 import { Button } from "@/components/ui/button"
 import { DropZone } from "@/components/upload/DropZone"
+import { ImagePreview } from "@/components/preview/ImagePreview"
 import { useImageUpload } from "@/hooks/useImageUpload"
 
 function App() {
@@ -9,31 +10,29 @@ function App() {
   return (
     <Shell>
       <div className="w-full max-w-4xl flex flex-col items-center gap-6">
-        {/* Show DropZone when no image, or uploaded state when image exists */}
-        {!imageUrl ? (
-          <DropZone
-            onFileSelect={uploadImage}
-            isLoading={isLoading}
-            error={error}
-          />
-        ) : (
-          <div className="w-full aspect-[4/3] flex items-center justify-center rounded-xl border border-border bg-secondary/30">
-            <p className="text-foreground text-lg">
-              Image uploaded: {image?.name}
-            </p>
-          </div>
-        )}
-
-        {/* Action buttons */}
-        <div className="flex gap-3">
-          {imageUrl ? (
-            <Button onClick={clearImage} variant="ghost">
-              Clear
-            </Button>
+        {/* Transition container for smooth swap between DropZone and ImagePreview */}
+        <div className="w-full transition-opacity duration-300">
+          {!imageUrl ? (
+            <DropZone
+              onFileSelect={uploadImage}
+              isLoading={isLoading}
+              error={error}
+            />
           ) : (
-            <Button variant="ghost">Browse Looks</Button>
+            <ImagePreview
+              src={imageUrl}
+              fileName={image?.name}
+              onClear={clearImage}
+            />
           )}
         </div>
+
+        {/* Browse Looks button - shown when no image (for Phase 3) */}
+        {!imageUrl && (
+          <div className="flex gap-3">
+            <Button variant="ghost">Browse Looks</Button>
+          </div>
+        )}
       </div>
     </Shell>
   )
