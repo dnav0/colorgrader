@@ -37,11 +37,11 @@ export interface ReferenceLook {
 }
 
 /**
- * Curated reference looks for fitness/gym photography
+ * Curated reference looks from professional photography
  *
  * Each look has pre-computed OKLab statistics that define its
- * color characteristics. These will be replaced with real photos
- * from Unsplash or similar sources.
+ * color characteristics. Images sourced from Unsplash spanning
+ * architecture, landscape, portrait, and street photography.
  */
 export const REFERENCE_LOOKS: ReferenceLook[] = [
   // Warm category - golden hour, sunset tones
@@ -120,10 +120,10 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
     },
   },
   {
-    id: 'neon-gym',
-    name: 'Neon Gym',
+    id: 'neon-city',
+    name: 'Neon City',
     category: 'vibrant',
-    thumbnail: '/looks/neon-gym.jpg',
+    thumbnail: '/looks/neon-city.jpg',
     stats: {
       meanL: 0.58,
       meanA: 0.05,
