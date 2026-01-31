@@ -1,13 +1,15 @@
+import { Shell } from "@/components/layout/Shell"
+
 function App() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50">
-      <h1 className="text-4xl font-bold text-gray-800 mb-4">
-        ColorMatch Pro
-      </h1>
-      <p className="text-gray-600">
-        Tailwind CSS is configured and working!
-      </p>
-    </div>
+    <Shell>
+      {/* Placeholder for image preview area - takes 70-90% of available space */}
+      <div className="w-full max-w-4xl aspect-[4/3] flex items-center justify-center rounded-xl border-2 border-dashed border-border transition-all duration-200 hover:border-accent/50">
+        <p className="text-muted-foreground text-lg">
+          Drop your photo here
+        </p>
+      </div>
+    </Shell>
   )
 }
 
