@@ -26,20 +26,23 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
       className={cn(
         // Mobile-first: full width on small screens, constrained on larger
         "relative w-full max-w-4xl rounded-xl shadow-sm overflow-hidden bg-secondary/30 group",
-        // Responsive aspect ratio - slightly taller on mobile for better fit
-        "aspect-[3/4] sm:aspect-[4/3]",
+        // Mobile: no fixed aspect ratio - container adapts to image height
+        // Desktop: fixed aspect ratio for consistent layout
+        "sm:aspect-[4/3]",
         // Entrance animation
         "animate-scale-in",
         className
       )}
     >
-      {/* Image - fills container while maintaining aspect ratio */}
+      {/* Image - on mobile uses natural size, on desktop fills container */}
       <img
         src={src}
         alt={fileName || "Uploaded image"}
         onLoad={handleImageLoad}
         className={cn(
-          "w-full h-full object-contain",
+          // Mobile: width-constrained, natural height (no h-full)
+          // Desktop: fills container with object-contain
+          "w-full sm:h-full sm:object-contain",
           // Smooth fade-in transition
           "transition-opacity duration-300 ease-out",
           isLoaded ? "opacity-100" : "opacity-0"
