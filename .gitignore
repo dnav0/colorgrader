@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# AI/Tool configuration
+.claude/
+.mcp.json

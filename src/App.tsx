@@ -40,9 +40,6 @@ function App() {
     return () => document.removeEventListener("keydown", handleEscape)
   }, [handleEscape])
 
-  // Display the processed image when available, otherwise show original
-  const displayImageUrl = processedImageUrl || imageUrl
-
   // Handle clear - reset both upload and color transfer state
   const handleClear = () => {
     resetColorTransfer()
@@ -72,7 +69,8 @@ function App() {
           ) : (
             <div className="relative" aria-busy={isProcessing} aria-live="polite">
               <ImagePreview
-                src={displayImageUrl!}
+                originalSrc={imageUrl!}
+                processedSrc={processedImageUrl}
                 fileName={image?.name}
                 onClear={handleClear}
                 className={cn(

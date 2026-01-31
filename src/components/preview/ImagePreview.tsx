@@ -3,14 +3,25 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
 interface ImagePreviewProps {
-  src: string
+  originalSrc: string
+  processedSrc?: string | null
   fileName?: string
   onClear: () => void
   className?: string
 }
 
-export function ImagePreview({ src, fileName, onClear, className }: ImagePreviewProps) {
+export function ImagePreview({ originalSrc, processedSrc, fileName, onClear, className }: ImagePreviewProps) {
   const [isLoaded, setIsLoaded] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
+
+  const hasColorGrade = !!processedSrc
+
+  // Determine which image to display
+  const displaySrc = showOriginal || !processedSrc ? originalSrc : processedSrc
+
+  const handleToggleOriginal = useCallback(() => {
+    setShowOriginal(prev => !prev)
+  }, [])
 
   const handleImageLoad = useCallback(() => {
     setIsLoaded(true)
@@ -36,7 +47,7 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
     >
       {/* Image - on mobile uses natural size, on desktop fills container */}
       <img
-        src={src}
+        src={displaySrc}
         alt={fileName || "Uploaded image"}
         onLoad={handleImageLoad}
         className={cn(
@@ -73,20 +84,24 @@ export function ImagePreview({ src, fileName, onClear, className }: ImagePreview
 
         {/* Action buttons - touch-friendly sizing */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
-          {/* Show Original button - disabled for now */}
+          {/* Show Original button - only enabled when color grade is applied */}
           <Button
             variant="ghost"
             size="sm"
-            disabled
-            title="Coming soon"
+            disabled={!hasColorGrade}
+            onClick={handleToggleOriginal}
+            title={hasColorGrade ? (showOriginal ? "Show color graded" : "Show original") : "Apply a color grade first"}
+            aria-pressed={showOriginal}
             className={cn(
               "text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-50",
               // Minimum 44px touch target
-              "min-h-[44px] min-w-[44px] px-2 sm:px-3"
+              "min-h-[44px] min-w-[44px] px-2 sm:px-3",
+              // Highlight when showing original
+              showOriginal && hasColorGrade && "bg-white/20 text-white"
             )}
           >
-            <span className="hidden sm:inline">Show Original</span>
-            <span className="sm:hidden">Original</span>
+            <span className="hidden sm:inline">{showOriginal ? "Show Graded" : "Show Original"}</span>
+            <span className="sm:hidden">{showOriginal ? "Graded" : "Original"}</span>
           </Button>
 
           {/* Clear button - minimum 44px touch target */}
