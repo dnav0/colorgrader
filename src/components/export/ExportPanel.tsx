@@ -126,7 +126,7 @@ export function ExportPanel({
       role="dialog"
       aria-label="Export image options"
       className={cn(
-        "w-full max-w-md mx-auto p-6 rounded-xl bg-card border border-border shadow-sm",
+        "w-[calc(100vw-2rem)] sm:w-[420px] p-4 sm:p-6 rounded-xl bg-card border border-border shadow-lg",
         className
       )}
     >
@@ -219,7 +219,7 @@ export function ExportPanel({
             onChange={(e) => setQuality(Number(e.target.value))}
             className={cn(
               "w-full h-2 rounded-full appearance-none cursor-pointer",
-              "bg-stone-200",
+              "bg-muted",
               "[&::-webkit-slider-thumb]:appearance-none",
               "[&::-webkit-slider-thumb]:w-5",
               "[&::-webkit-slider-thumb]:h-5",
@@ -236,7 +236,7 @@ export function ExportPanel({
               "[&::-moz-range-thumb]:bg-primary",
               "[&::-moz-range-thumb]:border-0",
               "[&::-moz-range-thumb]:shadow-md",
-              "[&::-moz-range-track]:bg-stone-200",
+              "[&::-moz-range-track]:bg-muted",
               "[&::-moz-range-track]:rounded-full",
               "[&::-moz-range-track]:h-2",
               "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"

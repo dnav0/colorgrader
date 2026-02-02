@@ -1,4 +1,15 @@
+import { useRef, useState, useEffect } from "react"
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useTransform,
+} from "framer-motion"
+import { Minus, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
+
+const MAX_OVERFLOW = 50
 
 interface IntensitySliderProps {
   /** Current intensity value (0-100) */
@@ -12,13 +23,8 @@ interface IntensitySliderProps {
 }
 
 /**
- * Intensity slider for controlling color transfer strength
- *
- * Features:
- * - Range 0-100 with live value display
- * - Custom styled track and thumb
- * - Smooth updates on drag (not just release)
- * - Disabled state for when no look is selected
+ * Elastic intensity slider with rubber-band effect
+ * Based on React Bits elastic slider
  */
 export function IntensitySlider({
   value,
@@ -26,80 +32,194 @@ export function IntensitySlider({
   disabled = false,
   className,
 }: IntensitySliderProps) {
+  const [internalValue, setInternalValue] = useState(value)
+  const sliderRef = useRef<HTMLDivElement>(null)
+  const [region, setRegion] = useState<"left" | "middle" | "right">("middle")
+  const clientX = useMotionValue(0)
+  const overflow = useMotionValue(0)
+
+  // Sync internal value with prop
+  useEffect(() => {
+    setInternalValue(value)
+  }, [value])
+
+  // Track pointer position and calculate overflow
+  useMotionValueEvent(clientX, "change", (latest) => {
+    if (sliderRef.current) {
+      const { left, right } = sliderRef.current.getBoundingClientRect()
+      let newOverflow: number
+
+      if (latest < left) {
+        setRegion("left")
+        newOverflow = left - latest
+      } else if (latest > right) {
+        setRegion("right")
+        newOverflow = latest - right
+      } else {
+        setRegion("middle")
+        newOverflow = 0
+      }
+
+      overflow.jump(decay(newOverflow, MAX_OVERFLOW))
+    }
+  })
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (disabled) return
+    if (e.buttons > 0 && sliderRef.current) {
+      const { left, width } = sliderRef.current.getBoundingClientRect()
+      let newValue = ((e.clientX - left) / width) * 100
+
+      newValue = Math.min(Math.max(newValue, 0), 100)
+      setInternalValue(newValue)
+      onChange(Math.round(newValue))
+      clientX.jump(e.clientX)
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (disabled) return
+    handlePointerMove(e)
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const handlePointerUp = () => {
+    animate(overflow, 0, { type: "spring", bounce: 0.5 })
+  }
+
+  const getRangePercentage = () => {
+    return Math.max(0, Math.min(100, internalValue))
+  }
+
   return (
     <div className={cn("w-full max-w-md", className)}>
-      {/* Label and value display - responsive text */}
-      <div className="flex items-center justify-between mb-2 sm:mb-3">
+      {/* Slider with label and value on same row */}
+      <div
+        className={cn(
+          "flex items-center gap-4",
+          disabled && "opacity-50 pointer-events-none"
+        )}
+      >
+        {/* Label on the left */}
         <label
-          htmlFor="intensity-slider"
           className={cn(
-            "text-xs sm:text-sm font-medium",
+            "text-sm sm:text-base font-medium whitespace-nowrap",
             disabled ? "text-muted-foreground/50" : "text-foreground"
           )}
         >
           Intensity
         </label>
+
+        {/* Elastic slider in the middle */}
+        <div
+          className="flex w-full touch-none select-none items-center justify-center gap-4"
+        >
+          {/* Left icon */}
+          <motion.div
+            animate={{
+              scale: region === "left" ? [1, 1.4, 1] : 1,
+              transition: { duration: 0.25 },
+            }}
+            style={{
+              x: useTransform(() =>
+                region === "left" ? -overflow.get() : 0
+              ),
+            }}
+            className="text-muted-foreground"
+          >
+            <Minus className="w-6 h-6" />
+          </motion.div>
+
+          {/* Slider track */}
+          <div
+            ref={sliderRef}
+            className={cn(
+              "relative flex w-full max-w-[280px] flex-grow items-center py-5",
+              "touch-none select-none",
+              disabled ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"
+            )}
+            onPointerMove={handlePointerMove}
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
+            role="slider"
+            aria-label="Color transfer intensity"
+            aria-valuenow={Math.round(internalValue)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={`${Math.round(internalValue)}%`}
+            aria-disabled={disabled}
+            tabIndex={disabled ? -1 : 0}
+          >
+            <motion.div
+              style={{
+                scaleX: useTransform(() => {
+                  if (sliderRef.current) {
+                    const { width } = sliderRef.current.getBoundingClientRect()
+                    return 1 + overflow.get() / width
+                  }
+                  return 1
+                }),
+                scaleY: useTransform(overflow, [0, MAX_OVERFLOW], [1, 0.8]),
+                transformOrigin: useTransform(() => {
+                  if (sliderRef.current) {
+                    const { left, width } =
+                      sliderRef.current.getBoundingClientRect()
+                    return clientX.get() < left + width / 2 ? "right" : "left"
+                  }
+                  return "center"
+                }),
+              }}
+              className="flex flex-grow h-2"
+            >
+              {/* Track background */}
+              <div className="relative h-full flex-grow overflow-hidden rounded-full bg-white/20">
+                {/* Filled range */}
+                <div
+                  className="absolute h-full rounded-full bg-accent transition-[width] duration-75"
+                  style={{ width: `${getRangePercentage()}%` }}
+                />
+              </div>
+            </motion.div>
+          </div>
+
+          {/* Right icon */}
+          <motion.div
+            animate={{
+              scale: region === "right" ? [1, 1.4, 1] : 1,
+              transition: { duration: 0.25 },
+            }}
+            style={{
+              x: useTransform(() =>
+                region === "right" ? overflow.get() : 0
+              ),
+            }}
+            className="text-muted-foreground"
+          >
+            <Plus className="w-6 h-6" />
+          </motion.div>
+        </div>
+
+        {/* Percentage on the right */}
         <span
           className={cn(
-            "text-xs sm:text-sm tabular-nums",
+            "text-sm sm:text-base tabular-nums whitespace-nowrap min-w-[3ch]",
             disabled ? "text-muted-foreground/50" : "text-muted-foreground"
           )}
         >
-          {value}%
+          {Math.round(internalValue)}%
         </span>
       </div>
-
-      {/* Custom styled range input - larger touch target on mobile */}
-      <input
-        id="intensity-slider"
-        type="range"
-        min={0}
-        max={100}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        disabled={disabled}
-        aria-label="Color transfer intensity"
-        aria-valuenow={value}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuetext={`${value}%`}
-        className={cn(
-          // Base styles - increased height on mobile for easier touch
-          "w-full h-3 sm:h-2 rounded-full appearance-none cursor-pointer",
-          // Track styling
-          "bg-stone-200",
-          // Disabled state
-          disabled && "opacity-50 cursor-not-allowed",
-          // Custom slider thumb - larger on touch devices (minimum 44px effective area)
-          "[&::-webkit-slider-thumb]:appearance-none",
-          "[&::-webkit-slider-thumb]:w-7",
-          "[&::-webkit-slider-thumb]:h-7",
-          "[&::-webkit-slider-thumb]:sm:w-5",
-          "[&::-webkit-slider-thumb]:sm:h-5",
-          "[&::-webkit-slider-thumb]:rounded-full",
-          "[&::-webkit-slider-thumb]:bg-primary",
-          "[&::-webkit-slider-thumb]:shadow-md",
-          "[&::-webkit-slider-thumb]:transition-transform",
-          "[&::-webkit-slider-thumb]:duration-150",
-          "[&::-webkit-slider-thumb]:hover:scale-110",
-          "[&::-webkit-slider-thumb]:active:scale-95",
-          // Firefox thumb - larger for touch
-          "[&::-moz-range-thumb]:appearance-none",
-          "[&::-moz-range-thumb]:w-7",
-          "[&::-moz-range-thumb]:h-7",
-          "[&::-moz-range-thumb]:rounded-full",
-          "[&::-moz-range-thumb]:bg-primary",
-          "[&::-moz-range-thumb]:border-0",
-          "[&::-moz-range-thumb]:shadow-md",
-          // Firefox track
-          "[&::-moz-range-track]:bg-stone-200",
-          "[&::-moz-range-track]:rounded-full",
-          "[&::-moz-range-track]:h-3",
-          "[&::-moz-range-track]:sm:h-2",
-          // Focus ring
-          "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        )}
-      />
     </div>
   )
+}
+
+/**
+ * Decay function for elastic boundary effect
+ * Uses sigmoid curve to limit maximum overflow
+ */
+function decay(value: number, max: number): number {
+  if (max === 0) return 0
+  const entry = value / max
+  const sigmoid = 2 * (1 / (1 + Math.exp(-entry)) - 0.5)
+  return sigmoid * max
 }

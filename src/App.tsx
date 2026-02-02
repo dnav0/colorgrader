@@ -1,17 +1,19 @@
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { Shell } from "@/components/layout/Shell"
 import { Button } from "@/components/ui/button"
 import { DropZone } from "@/components/upload/DropZone"
 import { ImagePreview } from "@/components/preview/ImagePreview"
-import { LooksGallery } from "@/components/looks/LooksGallery"
+import { LooksSidebar } from "@/components/looks/LooksSidebar"
+import { LooksMobileGallery } from "@/components/looks/LooksMobileGallery"
 import { IntensitySlider } from "@/components/controls/IntensitySlider"
 import { ExportPanel } from "@/components/export/ExportPanel"
 import { useImageUpload } from "@/hooks/useImageUpload"
 import { useColorTransfer } from "@/hooks/useColorTransfer"
 import { cn } from "@/lib/utils"
+import { Download, ImagePlus } from "lucide-react"
 
 function App() {
-  const { image, imageUrl, isLoading, error, warning, uploadImage, clearImage } = useImageUpload()
+  const { image, imageUrl, isLoading, error, uploadImage, clearImage } = useImageUpload()
   const {
     selectedLook,
     intensity,
@@ -23,17 +25,16 @@ function App() {
     getProcessedCanvas,
   } = useColorTransfer(imageUrl)
 
-  // Gallery and export panel visibility state
-  const [showGallery, setShowGallery] = useState(false)
+  // Export panel visibility state
   const [showExportPanel, setShowExportPanel] = useState(false)
+  const exportButtonRef = useRef<HTMLButtonElement>(null)
 
-  // Close panels on Escape key
+  // Close export panel on Escape key
   const handleEscape = useCallback((e: KeyboardEvent) => {
     if (e.key === "Escape") {
-      if (showGallery) setShowGallery(false)
       if (showExportPanel) setShowExportPanel(false)
     }
-  }, [showGallery, showExportPanel])
+  }, [showExportPanel])
 
   useEffect(() => {
     document.addEventListener("keydown", handleEscape)
@@ -44,7 +45,6 @@ function App() {
   const handleClear = () => {
     resetColorTransfer()
     clearImage()
-    setShowGallery(false)
     setShowExportPanel(false)
   }
 
@@ -56,7 +56,70 @@ function App() {
   }
 
   return (
-    <Shell>
+    <Shell
+      sidebar={
+        <LooksSidebar
+          onSelectLook={handleSelectLook}
+          selectedLookId={selectedLook?.id}
+        />
+      }
+      actions={
+        imageUrl && (
+          <>
+            <Button
+              variant="outline"
+              size="default"
+              onClick={handleClear}
+              title="Select a new image"
+              className="gap-2"
+            >
+              <ImagePlus className="w-4 h-4" />
+              <span className="hidden sm:inline">New Image</span>
+            </Button>
+            {processedImageUrl && (
+              <div className="relative">
+                <Button
+                  ref={exportButtonRef}
+                  variant={showExportPanel ? "default" : "secondary"}
+                  size="default"
+                  onClick={() => {
+                    if (!isProcessing) {
+                      setShowExportPanel(!showExportPanel)
+                    }
+                  }}
+                  disabled={isProcessing}
+                  title={isProcessing ? "Wait for processing to complete" : "Export image"}
+                  className={cn(
+                    "gap-2",
+                    !showExportPanel && "bg-accent hover:bg-accent/90 text-accent-foreground"
+                  )}
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Export</span>
+                </Button>
+                {/* Export panel dropdown */}
+                {showExportPanel && (
+                  <>
+                    {/* Backdrop to close on click outside */}
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowExportPanel(false)}
+                    />
+                    <div className="absolute top-full right-0 mt-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                      <ExportPanel
+                        sourceCanvas={getProcessedCanvas()}
+                        onClose={() => setShowExportPanel(false)}
+                        disabled={!processedImageUrl}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )
+      }
+    >
       <div className="w-full max-w-4xl flex flex-col items-center gap-6">
         {/* Transition container for smooth swap between DropZone and ImagePreview */}
         <div className="w-full transition-opacity duration-300">
@@ -72,7 +135,6 @@ function App() {
                 originalSrc={imageUrl!}
                 processedSrc={processedImageUrl}
                 fileName={image?.name}
-                onClear={handleClear}
                 className={cn(
                   // Add subtle pulse effect while processing
                   isProcessing && "animate-pulse"
@@ -94,13 +156,6 @@ function App() {
           )}
         </div>
 
-        {/* Warning message for large images */}
-        {warning && imageUrl && (
-          <div className="w-full max-w-md text-center text-sm text-amber-600 bg-amber-50 rounded-lg px-4 py-2 animate-fade-in" role="status">
-            {warning}
-          </div>
-        )}
-
         {/* Controls section - shown when image is loaded */}
         {imageUrl && (
           <div className="w-full flex flex-col items-center gap-6">
@@ -110,84 +165,16 @@ function App() {
               onChange={setIntensity}
               disabled={!selectedLook}
             />
-
-            {/* Action buttons */}
-            <div className="flex gap-3">
-              {/* Browse Looks button - toggles gallery */}
-              <Button
-                variant={showGallery ? "default" : "ghost"}
-                onClick={() => {
-                  setShowGallery(!showGallery)
-                  if (!showGallery) setShowExportPanel(false)
-                }}
-                className="transition-all duration-200"
-              >
-                {showGallery ? "Hide Looks" : "Browse Looks"}
-              </Button>
-
-              {/* Export button - visible when image is processed, disabled while processing */}
-              {processedImageUrl && (
-                <Button
-                  variant={showExportPanel ? "default" : "ghost"}
-                  onClick={() => {
-                    if (!isProcessing) {
-                      setShowExportPanel(!showExportPanel)
-                      if (!showExportPanel) setShowGallery(false)
-                    }
-                  }}
-                  disabled={isProcessing}
-                  title={isProcessing ? "Wait for processing to complete" : undefined}
-                  className="transition-all duration-200"
-                >
-                  {showExportPanel ? "Hide Export" : "Export"}
-                </Button>
-              )}
-            </div>
-
-            {/* Looks gallery - shown when toggled */}
-            {showGallery && (
-              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
-                <LooksGallery
-                  onSelectLook={handleSelectLook}
-                  selectedLookId={selectedLook?.id}
-                />
-              </div>
-            )}
-
-            {/* Export panel - shown when toggled */}
-            {showExportPanel && (
-              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
-                <ExportPanel
-                  sourceCanvas={getProcessedCanvas()}
-                  onClose={() => setShowExportPanel(false)}
-                  disabled={!processedImageUrl}
-                />
-              </div>
-            )}
           </div>
         )}
 
-        {/* Browse Looks button - shown when no image (for discovery) */}
-        {!imageUrl && (
-          <div className="w-full flex flex-col items-center gap-6">
-            <Button
-              variant={showGallery ? "default" : "ghost"}
-              onClick={() => setShowGallery(!showGallery)}
-            >
-              {showGallery ? "Hide Looks" : "Browse Looks"}
-            </Button>
-
-            {/* Looks gallery - preview before upload */}
-            {showGallery && (
-              <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300">
-                <LooksGallery
-                  onSelectLook={handleSelectLook}
-                  selectedLookId={selectedLook?.id}
-                />
-              </div>
-            )}
-          </div>
-        )}
+        {/* Mobile gallery - always visible at bottom of content */}
+        <div className="md:hidden w-full mt-4">
+          <LooksMobileGallery
+            onSelectLook={handleSelectLook}
+            selectedLookId={selectedLook?.id}
+          />
+        </div>
       </div>
     </Shell>
   )
