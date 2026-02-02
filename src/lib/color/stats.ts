@@ -1,9 +1,21 @@
 /**
  * Color statistics computation for OKLab color space
+ *
+ * @deprecated This module is deprecated. The SOT (Sliced Optimal Transport)
+ * color transfer algorithm no longer uses mean/std statistics. Instead, it
+ * operates directly on the full pixel distributions for superior results.
+ *
+ * This module is kept for backward compatibility with existing reference
+ * looks data that may contain pre-computed statistics.
  */
 import { rgbToOklab, type OklabColor } from "./oklab"
 
-/** Color statistics for an image in OKLab space */
+/**
+ * Color statistics for an image in OKLab space
+ *
+ * @deprecated SOT color transfer uses full pixel distributions instead
+ * of summary statistics. This interface is kept for backward compatibility.
+ */
 export interface ColorStats {
   meanL: number
   meanA: number
@@ -16,6 +28,9 @@ export interface ColorStats {
 /**
  * Compute color statistics (mean and std deviation) for an image in OKLab space
  * Uses two-pass algorithm: first pass for mean, second for standard deviation
+ *
+ * @deprecated SOT color transfer no longer uses these statistics.
+ * This function is kept for backward compatibility only.
  *
  * @param imageData ImageData from canvas context
  * @returns Color statistics in OKLab space

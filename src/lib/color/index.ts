@@ -1,17 +1,19 @@
 /**
  * Color processing library
- * OKLab-based color matching and transfer utilities
+ *
+ * OKLab-based color matching using Sliced Optimal Transport (SOT)
+ * for S-tier perceptual quality with preserved shadow detail.
  */
 
 // OKLab conversion utilities
-export { rgbToOklab, oklabToRgb } from "./oklab"
+export { rgbToOklab, oklabToRgb, oklabToRgbSoft } from "./oklab"
 export type { OklabColor, RgbColor } from "./oklab"
 
-// Color statistics
+// Color statistics (deprecated - kept for backward compatibility)
 export { computeColorStats } from "./stats"
 export type { ColorStats } from "./stats"
 
-// Color transfer algorithm
+// SOT color transfer algorithm
 export { transferColor } from "./transfer"
 
 // Worker types for external use
@@ -26,23 +28,35 @@ export function createColorWorker(): Worker {
 }
 
 /**
- * Process image with color transfer in a web worker
- * @param imageData Source image data
- * @param refStats Reference image color statistics
- * @param intensity Transfer intensity (0-1)
+ * Process image with SOT color transfer in a web worker
+ *
+ * Uses Sliced Optimal Transport for superior color matching:
+ * - No Gaussian distribution assumptions
+ * - Preserves shadow detail and texture
+ * - Natural skin tone handling
+ *
+ * @param sourceImageData Source image data from canvas
+ * @param refImageData Reference image data (the "look" to match)
+ * @param intensity Transfer intensity (0-1, where 0 = original, 1 = full transfer)
+ * @param sliceCount Number of SOT slices (default 64, more = better quality but slower)
  * @returns Promise resolving to processed ImageData
  */
 export function processImageInWorker(
-  imageData: ImageData,
-  refStats: import("./stats").ColorStats,
-  intensity: number
+  sourceImageData: ImageData,
+  refImageData: ImageData,
+  intensity: number,
+  sliceCount: number = 64
 ): Promise<ImageData> {
   return new Promise((resolve, reject) => {
     const worker = createColorWorker()
 
     worker.onmessage = (e: MessageEvent<{ buffer: ArrayBuffer }>) => {
       const newData = new Uint8ClampedArray(e.data.buffer)
-      const result = new ImageData(newData, imageData.width, imageData.height)
+      const result = new ImageData(
+        newData,
+        sourceImageData.width,
+        sourceImageData.height
+      )
       worker.terminate()
       resolve(result)
     }
@@ -52,18 +66,22 @@ export function processImageInWorker(
       reject(error)
     }
 
-    // Clone buffer for transfer (original remains usable)
-    const buffer = imageData.data.buffer.slice(0)
+    // Clone buffers for transfer (originals remain usable)
+    const sourceBuffer = sourceImageData.data.buffer.slice(0)
+    const refBuffer = refImageData.data.buffer.slice(0)
 
     worker.postMessage(
       {
-        buffer,
-        width: imageData.width,
-        height: imageData.height,
-        refStats,
+        sourceBuffer,
+        sourceWidth: sourceImageData.width,
+        sourceHeight: sourceImageData.height,
+        refBuffer,
+        refWidth: refImageData.width,
+        refHeight: refImageData.height,
         intensity,
+        sliceCount,
       },
-      [buffer]
+      [sourceBuffer, refBuffer]
     )
   })
 }

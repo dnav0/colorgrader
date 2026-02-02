@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react"
 import { processImageInWorker } from "@/lib/color"
 import type { ReferenceLook } from "@/data/reference-looks"
+import { loadReferenceImageData } from "@/data/reference-looks"
 
 interface UseColorTransferReturn {
   /** Currently selected reference look */
@@ -21,21 +22,29 @@ interface UseColorTransferReturn {
   getProcessedCanvas: () => HTMLCanvasElement | null
 }
 
+// Cache for loaded reference ImageData to avoid reloading
+const referenceImageCache = new Map<string, ImageData>()
+
 /**
- * Hook for managing color transfer state and processing
+ * Hook for managing SOT color transfer state and processing
  *
  * Orchestrates the color matching flow:
  * 1. User selects a reference look
- * 2. Source image is processed with look's color statistics
- * 3. Intensity slider allows real-time adjustment
+ * 2. Reference image is loaded (cached after first load)
+ * 3. Source image is processed with SOT color transfer
+ * 4. Intensity slider allows real-time adjustment
  *
  * Features:
+ * - Sliced Optimal Transport for S-tier color matching
  * - Web Worker processing for non-blocking UI
+ * - Reference image caching for instant re-selection
  * - Debounced intensity changes to avoid excessive processing
  * - Automatic cleanup of object URLs
  * - Previous result shown while new one processes (no flicker)
  */
-export function useColorTransfer(sourceImageUrl: string | null): UseColorTransferReturn {
+export function useColorTransfer(
+  sourceImageUrl: string | null
+): UseColorTransferReturn {
   const [selectedLook, setSelectedLook] = useState<ReferenceLook | null>(null)
   const [intensity, setIntensityState] = useState(75)
   const [processedImageUrl, setProcessedImageUrl] = useState<string | null>(null)
@@ -55,107 +64,143 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
     }
   }, [])
 
-  // Process image with current look and intensity
-  const processImage = useCallback(async (look: ReferenceLook, intensityValue: number) => {
-    if (!sourceImageUrl) return
-
-    setIsProcessing(true)
-    processingAbortRef.current = false
-
-    try {
-      // Load source image into canvas to get ImageData
-      const img = new Image()
-      img.crossOrigin = "anonymous"
-
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve()
-        img.onerror = () => reject(new Error("Failed to load image"))
-        img.src = sourceImageUrl
-      })
-
-      // Check if processing was aborted while loading
-      if (processingAbortRef.current) return
-
-      // Create canvas and get image data
-      const canvas = document.createElement("canvas")
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
-      const ctx = canvas.getContext("2d")
-
-      if (!ctx) {
-        throw new Error("Could not get canvas context")
+  /**
+   * Load reference image data (with caching)
+   */
+  const getRefImageData = useCallback(
+    async (look: ReferenceLook): Promise<ImageData> => {
+      // Check cache first
+      const cached = referenceImageCache.get(look.id)
+      if (cached) {
+        return cached
       }
 
-      ctx.drawImage(img, 0, 0)
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      // Load and cache
+      const imageData = await loadReferenceImageData(look)
+      referenceImageCache.set(look.id, imageData)
+      return imageData
+    },
+    []
+  )
 
-      // Check if processing was aborted
-      if (processingAbortRef.current) return
+  /**
+   * Process image with current look and intensity using SOT
+   */
+  const processImage = useCallback(
+    async (look: ReferenceLook, intensityValue: number) => {
+      if (!sourceImageUrl) return
 
-      // Process with Web Worker (intensity converted to 0-1 range)
-      const processedData = await processImageInWorker(
-        imageData,
-        look.stats,
-        intensityValue / 100
-      )
+      setIsProcessing(true)
+      processingAbortRef.current = false
 
-      // Check if processing was aborted
-      if (processingAbortRef.current) return
+      try {
+        // Load source image into canvas to get ImageData
+        const img = new Image()
+        img.crossOrigin = "anonymous"
 
-      // Put processed data back on canvas
-      ctx.putImageData(processedData, 0, 0)
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve()
+          img.onerror = () => reject(new Error("Failed to load image"))
+          img.src = sourceImageUrl
+        })
 
-      // Store canvas reference for export
-      processedCanvasRef.current = canvas
+        // Check if processing was aborted while loading
+        if (processingAbortRef.current) return
 
-      // Convert to blob and create object URL
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((b) => {
-          if (b) resolve(b)
-          else reject(new Error("Failed to create blob"))
-        }, "image/png")
-      })
+        // Create canvas and get source image data
+        const canvas = document.createElement("canvas")
+        canvas.width = img.naturalWidth
+        canvas.height = img.naturalHeight
+        const ctx = canvas.getContext("2d")
 
-      // Check if processing was aborted
-      if (processingAbortRef.current) return
+        if (!ctx) {
+          throw new Error("Could not get canvas context")
+        }
 
-      // Cleanup previous URL before setting new one
-      cleanupProcessedUrl()
+        ctx.drawImage(img, 0, 0)
+        const sourceImageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
 
-      const url = URL.createObjectURL(blob)
-      processedUrlRef.current = url
-      setProcessedImageUrl(url)
-    } catch (error) {
-      console.error("Color transfer failed:", error)
-    } finally {
-      if (!processingAbortRef.current) {
-        setIsProcessing(false)
+        // Check if processing was aborted
+        if (processingAbortRef.current) return
+
+        // Load reference image data (from cache or thumbnail)
+        const refImageData = await getRefImageData(look)
+
+        // Check if processing was aborted
+        if (processingAbortRef.current) return
+
+        // Process with SOT in Web Worker (intensity converted to 0-1 range)
+        const processedData = await processImageInWorker(
+          sourceImageData,
+          refImageData,
+          intensityValue / 100
+        )
+
+        // Check if processing was aborted
+        if (processingAbortRef.current) return
+
+        // Put processed data back on canvas
+        ctx.putImageData(processedData, 0, 0)
+
+        // Store canvas reference for export
+        processedCanvasRef.current = canvas
+
+        // Convert to blob and create object URL
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((b) => {
+            if (b) resolve(b)
+            else reject(new Error("Failed to create blob"))
+          }, "image/png")
+        })
+
+        // Check if processing was aborted
+        if (processingAbortRef.current) return
+
+        // Cleanup previous URL before setting new one
+        cleanupProcessedUrl()
+
+        const url = URL.createObjectURL(blob)
+        processedUrlRef.current = url
+        setProcessedImageUrl(url)
+      } catch (error) {
+        console.error("SOT color transfer failed:", error)
+      } finally {
+        if (!processingAbortRef.current) {
+          setIsProcessing(false)
+        }
       }
-    }
-  }, [sourceImageUrl, cleanupProcessedUrl])
+    },
+    [sourceImageUrl, cleanupProcessedUrl, getRefImageData]
+  )
 
   // Select a reference look
-  const selectLook = useCallback((look: ReferenceLook) => {
-    setSelectedLook(look)
-    processImage(look, intensity)
-  }, [intensity, processImage])
+  const selectLook = useCallback(
+    (look: ReferenceLook) => {
+      setSelectedLook(look)
+      processImage(look, intensity)
+    },
+    [intensity, processImage]
+  )
 
   // Update intensity with debouncing
-  const setIntensity = useCallback((value: number) => {
-    setIntensityState(value)
+  const setIntensity = useCallback(
+    (value: number) => {
+      setIntensityState(value)
 
-    // Clear existing timer
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current)
-    }
+      // Clear existing timer
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current)
+      }
 
-    // Debounce processing to avoid excessive work during drag
-    if (selectedLook) {
-      debounceTimerRef.current = setTimeout(() => {
-        processImage(selectedLook, value)
-      }, 200)
-    }
-  }, [selectedLook, processImage])
+      // Debounce processing to avoid excessive work during drag
+      if (selectedLook) {
+        debounceTimerRef.current = setTimeout(() => {
+          processImage(selectedLook, value)
+        }, 200)
+      }
+    },
+    [selectedLook, processImage]
+  )
 
   // Reset to initial state
   const reset = useCallback(() => {
