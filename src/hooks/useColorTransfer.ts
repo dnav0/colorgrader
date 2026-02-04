@@ -12,6 +12,8 @@ interface UseColorTransferReturn {
   processedImageUrl: string | null
   /** Whether processing is in progress */
   isProcessing: boolean
+  /** Counter that increments each time processing starts (for animation reset) */
+  processingKey: number
   /** Select a reference look */
   selectLook: (look: ReferenceLook) => void
   /** Update intensity value */
@@ -49,6 +51,7 @@ export function useColorTransfer(
   const [intensity, setIntensityState] = useState(75)
   const [processedImageUrl, setProcessedImageUrl] = useState<string | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
+  const [processingKey, setProcessingKey] = useState(0)
 
   // Refs for cleanup and debouncing
   const processedUrlRef = useRef<string | null>(null)
@@ -91,6 +94,7 @@ export function useColorTransfer(
       if (!sourceImageUrl) return
 
       setIsProcessing(true)
+      setProcessingKey((k) => k + 1) // Increment to signal new processing cycle
       processingAbortRef.current = false
 
       try {
@@ -253,6 +257,7 @@ export function useColorTransfer(
     intensity,
     processedImageUrl,
     isProcessing,
+    processingKey,
     selectLook,
     setIntensity,
     reset,

@@ -19,6 +19,7 @@ function App() {
     intensity,
     processedImageUrl,
     isProcessing,
+    processingKey,
     selectLook,
     setIntensity,
     reset: resetColorTransfer,
@@ -135,22 +136,12 @@ function App() {
                 originalSrc={imageUrl!}
                 processedSrc={processedImageUrl}
                 fileName={image?.name}
-                className={cn(
-                  // Add subtle pulse effect while processing
-                  isProcessing && "animate-pulse"
-                )}
+                isProcessing={isProcessing}
+                processingKey={processingKey}
               />
-              {/* Processing indicator overlay */}
-              {isProcessing && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="bg-background/80 backdrop-blur-sm rounded-lg px-4 py-2 shadow-sm">
-                    <span className="text-sm text-muted-foreground">Processing...</span>
-                  </div>
-                </div>
-              )}
               {/* Screen reader announcement for processing state */}
               <span className="sr-only" role="status">
-                {isProcessing ? "Processing image, please wait..." : ""}
+                {isProcessing ? "Matching colors, please wait..." : ""}
               </span>
             </div>
           )}

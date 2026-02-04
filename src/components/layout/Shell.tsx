@@ -14,9 +14,15 @@ export function Shell({ children, sidebar, actions, className }: ShellProps) {
     <div className="min-h-screen flex flex-col bg-background">
       {/* Slim top bar - max 48px height, responsive padding */}
       <header className="h-12 flex items-center justify-between px-4 sm:px-6 border-b border-border/50 flex-shrink-0">
-        <h1 className="text-sm font-medium text-muted-foreground tracking-wide">
-          ColorMatch Pro
-        </h1>
+        <div className="flex items-center gap-2.5">
+          <svg width="20" height="20" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor" opacity="0.4"/>
+            <rect x="12" y="12" width="16" height="16" rx="4" fill="currentColor"/>
+          </svg>
+          <span className="text-sm font-medium text-muted-foreground tracking-wide">
+            Color Grader
+          </span>
+        </div>
         {/* Action buttons in header on mobile */}
         {actions && (
           <div className="flex items-center gap-2 md:hidden">

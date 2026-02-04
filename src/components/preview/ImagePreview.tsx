@@ -1,15 +1,18 @@
 import { useState, useCallback } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { ProcessingIndicator } from "@/components/ui/ProcessingIndicator"
 
 interface ImagePreviewProps {
   originalSrc: string
   processedSrc?: string | null
   fileName?: string
   className?: string
+  isProcessing?: boolean
+  processingKey?: number
 }
 
-export function ImagePreview({ originalSrc, processedSrc, fileName, className }: ImagePreviewProps) {
+export function ImagePreview({ originalSrc, processedSrc, fileName, className, isProcessing = false, processingKey = 0 }: ImagePreviewProps) {
   const [isLoaded, setIsLoaded] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
 
@@ -102,6 +105,9 @@ export function ImagePreview({ originalSrc, processedSrc, fileName, className }:
             </span>
           </div>
         )}
+
+        {/* Processing indicator - inside the rounded container */}
+        <ProcessingIndicator isVisible={isProcessing} processingKey={processingKey} />
       </div>
     </div>
   )

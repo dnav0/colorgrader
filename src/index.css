@@ -47,7 +47,7 @@
 
 :root {
   --radius: 0.75rem;
-  /* ColorMatch Pro - Calm, airy palette */
+  /* Color Grader - Calm, airy palette */
   --background: #FAFAFA;
   --foreground: #1F2937;
   --card: #FFFFFF;
@@ -218,14 +218,14 @@
   }
 }
 
-@keyframes tab-slide {
+@keyframes scale-fade-in {
   from {
     opacity: 0;
-    transform: translateX(8px);
+    transform: scale(0.92);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: scale(1);
   }
 }
 
@@ -257,10 +257,21 @@
     @apply bg-card/80 backdrop-blur-sm border-b border-border/30;
   }
 
-  /* Tab content slide animation */
-  .animate-tab-slide {
-    animation: tab-slide 0.2s ease-out forwards;
+  /* Tab content scale-fade animation */
+  .animate-scale-fade-in {
+    animation: scale-fade-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
+
+  /* Processing indicator pulse (for reduced motion fallback) */
+  .animate-color-pulse {
+    animation: color-pulse 1.5s ease-in-out infinite;
+  }
+}
+
+/* Color pulse keyframe for processing indicator */
+@keyframes color-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
 }
 
 /* Respect reduced motion preference */

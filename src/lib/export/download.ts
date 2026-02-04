@@ -120,7 +120,7 @@ export async function exportImage(
         const url = URL.createObjectURL(blob)
         const link = document.createElement("a")
         link.href = url
-        link.download = `colormatch-${preset?.id || "custom"}-${Date.now()}.${format}`
+        link.download = `colorgrader-${preset?.id || "custom"}-${Date.now()}.${format}`
 
         // Trigger download
         document.body.appendChild(link)

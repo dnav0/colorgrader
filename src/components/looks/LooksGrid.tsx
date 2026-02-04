@@ -30,8 +30,8 @@ export function LooksGrid({
       {looks.map((look, index) => (
         <div
           key={look.id}
-          className="animate-tab-slide"
-          style={{ animationDelay: `${index * 50}ms` }}
+          className="animate-scale-fade-in"
+          style={{ animationDelay: `${index * 30}ms` }}
         >
           <LookCard
             look={look}
