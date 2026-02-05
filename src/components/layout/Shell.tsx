@@ -65,7 +65,7 @@ export function Shell({ children, sidebar, actions, className }: ShellProps) {
       </div>
 
       {/* Feedback banner - fixed on desktop, static on mobile */}
-      <footer className="md:fixed md:bottom-0 md:left-0 md:right-0 py-2 px-4 text-center bg-muted/50 md:bg-muted/80 md:backdrop-blur-sm border-t border-border/50 md:z-10">
+      <footer className="md:fixed md:bottom-0 md:left-0 md:right-0 pt-2 pb-3 px-4 text-center bg-muted/50 md:bg-muted/80 md:backdrop-blur-sm border-t border-border/50 md:z-10">
         <p className="text-xs text-muted-foreground">
           Feedback? Ideas? I'd love to hear from you →{" "}
           <a
