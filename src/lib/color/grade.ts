@@ -54,6 +54,10 @@ export interface Grade {
   lut: Float32Array
   /** Darkening towards the corners (0-1) */
   vignette: number
+  /** Soft bloom around light sources (0-1) */
+  glow: number
+  /** Large-scale contrast (0-1) */
+  depth: number
 }
 
 /** Measure the grade carried by a reference image. */
@@ -247,13 +251,6 @@ function sectorShifts(photo: Profile, look: Profile): SectorShift[] {
     // Needs evidence in the look; the photo only has to contain the colour
     const w = smoothstep(0.004, 0.05, r.mass) * smoothstep(0, 0.01, s.mass)
     if (w === 0) return { hue: 0, gain: 1, lift: 0 }
-    if (look.design) {
-      return {
-        hue: clamp(0.9 * (r.hue - s.hue), -0.45, 0.45) * w,
-        gain: Math.pow(clamp(r.chroma / Math.max(0.02, s.chroma), 0.4, 1.3), 0.8 * w),
-        lift: clamp(0.5 * (r.lightness - s.lightness), -0.1, 0.03) * w,
-      }
-    }
     return {
       hue: clamp(0.7 * (r.hue - s.hue), -0.3, 0.3) * w,
       gain: Math.pow(clamp(r.chroma / Math.max(0.02, s.chroma), 0.5, 2), 0.4 * w),
@@ -269,9 +266,10 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
   const shifts = sectorShifts(photo, look)
 
   const ratio = clamp(look.chroma / Math.max(0.012, photo.chroma), 0.15, 3)
-  const saturation =
-    look.design?.saturation ??
-    clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
+  const saturation = clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
+  const shapes = look.design?.colours
+  // In a close portrait, pinks are flushed skin and lips rather than a sunset
+  const portrait = smoothstep(0.05, 0.16, photo.skin.mass)
 
   // The look's tint is indexed from its own black to its own white, so place
   // that range on the photo's black and white
@@ -291,7 +289,8 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
     (look.design ? 0.14 * (1 - moody) : 0)
 
   const TINT_LIMIT = 0.066
-  const CAST_LIMIT = 0.022
+  // Designed looks build on the colour of the scene's light, so they keep it
+  const CAST_LIMIT = shapes ? 0.022 * (0.35 + 0.65 * moody) : 0.022
   for (let k = 0; k < N; k++) {
     const b = lutValue(k)
     for (let j = 0; j < N; j++) {
@@ -307,9 +306,22 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
       const s0 = shifts[k0]
       const s1 = shifts[(k0 + 1) % HUE_SECTORS]
       const vivid = smoothstep(0, 0.09, c)
-      const hueShift = (s0.hue * (1 - f) + s1.hue * f) * vivid
+      let hueShift = (s0.hue * (1 - f) + s1.hue * f) * vivid
       const hueGain = 1 + (s0.gain * (1 - f) + s1.gain * f - 1) * vivid
-      const hueLift = (s0.lift * (1 - f) + s1.lift * f) * smoothstep(0.02, 0.14, c)
+      let hueLift = (s0.lift * (1 - f) + s1.lift * f) * smoothstep(0.02, 0.14, c)
+      let rich = 1
+      let cap = 1
+      if (shapes) {
+        const p0 = shapes[k0]
+        const p1 = shapes[(k0 + 1) % HUE_SECTORS]
+        hueShift = (p0.turn * (1 - f) + p1.turn * f) * vivid
+        hueLift = -(p0.deepen * (1 - f) + p1.deepen * f) * smoothstep(0.015, 0.13, c)
+        rich = p0.rich * (1 - f) + p1.rich * f
+        cap = p0.cap * (1 - f) + p1.cap * f
+      }
+      // Faint colours gain most; anything already colourful needs less help. The
+      // very faintest are left alone, so greys stay grey.
+      const faint = smoothstep(0.004, 0.02, c) * (1 - smoothstep(0.035, 0.1, c))
 
       for (let i = 0; i < N; i++) {
         const L = i / (N - 1)
@@ -317,13 +329,27 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
 
         // Saturation. Boosts act like vibrance: already vivid colours get less.
         let gain = Math.min(1.5, saturation * hueGain)
-        if (gain > 1) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
+        if (look.design) {
+          // The faint colours worth lifting are in the light: skies at dusk, not
+          // the shade of a dark shirt
+          const mood = look.design.mood * faint * smoothstep(0.4, 0.7, L)
+          const pinkness = smoothstep(0.55, 0.9, Math.cos(h + 0.17))
+          const boost = rich * (1 + mood)
+          const calm = 1 - portrait * pinkness
+          const full = c * (boost > 1 ? 1 + (boost - 1) * calm : boost)
+          const knee = 0.6 * cap
+          const held =
+            full <= knee ? full : knee + (cap - knee) * Math.tanh((full - knee) / (cap - knee))
+          gain = c > 1e-5 ? held / c : 1
+        }
+        if (gain > 1 && !shapes) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
         const own = L > 0.02 ? c / L : 0
         if (gain < 1) {
           // Dark looks mute the room but keep vivid accents as eye-catchers
           gain += (1 - gain) * moody * smoothstep(0.14, 0.32, own)
         }
-        let skinBase = clamp(gain, 0.74, 1.04) * (1 - bothSkin) + skinGain * bothSkin
+        const skinRange = look.design ? clamp(gain, 0.92, 1.07) : clamp(gain, 0.74, 1.04)
+        let skinBase = skinRange * (1 - bothSkin) + skinGain * bothSkin
         if (own > 0) {
           // Skin washed out by glare is brought up to the look's own richness
           const short = Math.max(0, look.skin.saturation / own - skinBase)
@@ -432,7 +458,7 @@ export function solveGrade(photo: Pixels, look: Profile): Grade {
   const proxy = makeProxy(photo, ANALYSIS_SIZE)
   const { width, height } = proxy
   const moody = lowKeyAmount(look)
-  const gains = estimateWhiteBalance(proxy, 1 - moody)
+  const gains = estimateWhiteBalance(proxy, 1 - moody, look.design ? 0.75 * (1 - moody) : 0)
   const lab = proxyToOklab(proxy, gains)
 
   // Brightening a photo only to darken it again would just add noise
@@ -461,5 +487,7 @@ export function solveGrade(photo: Pixels, look: Profile): Grade {
     lut: buildLut(toned, look, moody),
     vignette:
       look.design?.vignette ?? 0.85 * moody * Math.max(0, look.falloff - toned.falloff),
+    glow: look.design?.glow ?? 0,
+    depth: look.design?.depth ?? 0,
   }
 }

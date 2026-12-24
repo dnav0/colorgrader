@@ -81,9 +81,9 @@ const TINT: [number, number] = [0.857, 0.514]
  * than the light, so the correction backs off. It is always partial: removing a
  * cast completely makes candlelight and sunsets look clinical.
  *
- * `keepCool` (0-1) is how much to favour keeping blue light as it is.
+ * `keepCool` and `keepWarm` (0-1) are how much to favour the light as it is.
  */
-export function estimateWhiteBalance(proxy: Proxy, keepCool = 1): Gains {
+export function estimateWhiteBalance(proxy: Proxy, keepCool = 1, keepWarm = 0): Gains {
   const { rgb, width, height } = proxy
   const P = 5
   const surface = [0, 0, 0]
@@ -125,6 +125,8 @@ export function estimateWhiteBalance(proxy: Proxy, keepCool = 1): Gains {
   // Blue light is usually shade or dusk, which people like; amber light indoors
   // is usually a mistake. Correct the first only lightly, unless told otherwise.
   if (warm < 0) warm *= 1 - 0.5 * keepCool
+  // Mild warmth is sunlight; only strong warmth is indoor lighting
+  else warm *= 1 - keepWarm * (1 - smoothstep(0.25, 0.7, warm))
   warm = clamp(warm * strength * significant * plausible, -0.2 - 0.1 * (1 - keepCool), 0.8)
   tint = clamp(tint * strength * 0.6, -0.12, 0.12)
 
@@ -186,15 +188,33 @@ export interface Profile {
   /** How much darker the edges of the frame are than its centre (0-1) */
   falloff: number
   /**
-   * Present on looks designed by hand rather than measured from a picture. Their
-   * colours are targets, so photos are matched to them more closely.
+   * Present on looks designed by hand rather than measured from a picture. These
+   * shape each family of colours directly instead of matching averages.
    */
   design?: {
-    /** Overall saturation multiplier */
-    saturation: number
+    /** One entry per hue sector */
+    colours: ColourShape[]
     /** Darkening towards the corners (0-1) */
     vignette: number
+    /** Soft bloom around light sources (0-1) */
+    glow: number
+    /** Extra richness for faint colours such as dusk skies (0-1) */
+    mood: number
+    /** Large-scale contrast: light areas come forward, shade falls back (0-1) */
+    depth: number
   }
+}
+
+/** How a designed look renders one family of colours */
+export interface ColourShape {
+  /** Hue rotation in radians */
+  turn: number
+  /** Richness multiplier for ordinary colours */
+  rich: number
+  /** Chroma that vivid colours roll off towards, instead of going neon */
+  cap: number
+  /** Lightness removed as colour gets stronger; negative makes it luminous */
+  deepen: number
 }
 
 /** Lightness quantiles of an OKLab image, optionally weighted per pixel. */
@@ -319,8 +339,10 @@ export function skinWeight(L: number, a: number, b: number): number {
   // Flushed skin (nose, cheeks, lips) reaches into pink, but only at modest
   // saturation; anything stronger there is clothing or neon
   const limit = 0.17 + 0.08 * smoothstep(0, 40, h)
+  // Bright, pale pink is a dusk sky. Flushed skin is a stronger pink.
+  const pink = 26 * smoothstep(0.58, 0.74, L) * (1 - smoothstep(0.06, 0.095, s))
   return (
-    smoothstep(-24, 6, h) *
+    smoothstep(-24 + pink, 6 + pink, h) *
     (1 - smoothstep(72, 92, h)) *
     smoothstep(0.013, 0.055, s) *
     (1 - smoothstep(limit, limit + 0.08, s)) *

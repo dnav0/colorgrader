@@ -181,16 +181,57 @@ describe("colour grade", () => {
     const before = (i: number) => blockColour(photo, i)
     const after = (i: number) => blockColour({ ...photo, data }, i)
 
-    it("deepens and calms a neon sky, and keeps it blue", () => {
-      expect(after(0).chroma).toBeLessThan(before(0).chroma * 0.85)
+    it("deepens a phone-blue sky without draining it", () => {
       expect(after(0).L).toBeLessThan(before(0).L)
+      expect(after(0).chroma).toBeGreaterThan(before(0).chroma * 0.7)
+      expect(after(0).chroma).toBeLessThan(0.13)
       expect(after(0).hue).toBeGreaterThan(-140)
       expect(after(0).hue).toBeLessThan(-95)
     })
 
-    it("calms neon foliage without turning it brown", () => {
+    it("calms neon foliage without turning it brown or grey", () => {
       expect(after(1).chroma).toBeLessThan(before(1).chroma * 0.85)
+      expect(after(1).chroma).toBeGreaterThan(0.06)
       expect(after(1).hue).toBeGreaterThan(98)
+    })
+
+    it("does not turn flushed skin pink", () => {
+      const face = picture([[240, 178, 172], GREY, [235, 235, 235], [40, 40, 40]])
+      for (const look of CINEMATIC_LOOKS.slice(0, 3)) {
+        const graded = { ...face, data: grade(face, designLook(look.design!)).data }
+        const was = blockColour(face, 0)
+        const now = blockColour(graded, 0)
+        expect(now.hue, look.name).toBeGreaterThan(was.hue - 3)
+        expect(now.chroma / now.L, look.name).toBeLessThan((was.chroma / was.L) * 1.25)
+      }
+    })
+
+    it("enriches the faint colours of a dusk sky", () => {
+      const dusk = picture([[190, 180, 215], [225, 185, 195], [60, 65, 80], [35, 38, 45]])
+      const graded = { ...dusk, data: grade(dusk, designLook(feature.design!)).data }
+      for (const i of [0, 1]) {
+        expect(blockColour(graded, i).chroma).toBeGreaterThan(blockColour(dusk, i).chroma)
+      }
+    })
+
+    it("blooms around a lamp at night, but not around snow", () => {
+      const scene = (background: number, spot: [number, number]) => {
+        const size = 200
+        const image: Pixels = { data: new Uint8ClampedArray(size * size * 4), width: size, height: size }
+        for (let i = 0; i < size * size; i++) {
+          const x = i % size
+          const y = Math.floor(i / size)
+          const inside = Math.hypot(x - 100, y - 100) < spot[0]
+          const v = inside ? spot[1] : background
+          image.data.set([v, v, v, 255], i * 4)
+        }
+        const solved = solveGrade(image, designLook(feature.design!))
+        return buildBaseLayer(image, solved).glow
+      }
+      const lamp = scene(30, [6, 255])
+      expect(lamp && Math.max(...lamp)).toBeGreaterThan(0.02)
+      const coatInSnow = scene(250, [40, 25])
+      expect(coatInSnow ? Math.max(...coatInSnow) : 0).toBeLessThan(0.005)
     })
 
     it("leaves skin natural", () => {

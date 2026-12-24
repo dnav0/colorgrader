@@ -3,7 +3,7 @@
  * scale, split-toning, and where each family of colours should land.
  */
 import { HUE_SECTORS, QUANTILES, TINT_ZONES } from "./analysis"
-import type { Profile, SkinTone } from "./analysis"
+import type { ColourShape, Profile, SkinTone } from "./analysis"
 
 export interface LookDesign {
   /** Target lightness at each of QUANTILES */
@@ -11,12 +11,15 @@ export interface LookDesign {
   /** Tint of neutrals in OKLab [a, b] for shadows, midtones and highlights */
   tint: { shadows: [number, number]; mids: [number, number]; highlights: [number, number] }
   /**
-   * Where colours should land, keyed by OKLCH hue in steps of 30 degrees:
-   * [hue, chroma, lightness]. Hues left out are not touched.
+   * How each family of colours is rendered, keyed by OKLCH hue in steps of 30
+   * degrees: [target hue, richness, chroma cap, deepen]. See ColourShape. Hues
+   * left out are not touched.
    */
-  colours: Record<number, [number, number, number]>
-  saturation: number
+  colours: Record<number, [number, number, number, number]>
   vignette: number
+  glow: number
+  mood: number
+  depth: number
   /** How people should look in a dark scene; only used by low-key looks */
   skin?: Omit<SkinTone, "mass">
 }
@@ -38,16 +41,25 @@ export function designLook(design: LookDesign): Profile {
     tone: Float32Array.from(design.tone),
     tint,
     chroma: 0,
-    sectors: Array.from({ length: HUE_SECTORS }, (_, k) => {
-      const colour = design.colours[k * step]
-      if (!colour) return { mass: 0, hue: 0, chroma: 0, lightness: 0 }
-      const [hue, chroma, lightness] = colour
-      return { mass: 1, hue: ((hue - k * step) * Math.PI) / 180, chroma, lightness }
-    }),
+    sectors: Array.from({ length: HUE_SECTORS }, () => ({
+      mass: 0,
+      hue: 0,
+      chroma: 0,
+      lightness: 0,
+    })),
     skin: design.skin
       ? { mass: 1, ...design.skin }
       : { mass: 0, saturation: 0, lightness: 0 },
     falloff: 0,
-    design: { saturation: design.saturation, vignette: design.vignette },
+    design: {
+      colours: Array.from({ length: HUE_SECTORS }, (_, k): ColourShape => {
+        const [to, rich, cap, deepen] = design.colours[k * step] ?? [k * step, 1, 0.4, 0]
+        return { turn: ((to - k * step) * Math.PI) / 180, rich, cap, deepen }
+      }),
+      vignette: design.vignette,
+      glow: design.glow,
+      mood: design.mood,
+      depth: design.depth,
+    },
   }
 }

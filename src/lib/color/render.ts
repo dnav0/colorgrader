@@ -20,8 +20,11 @@ const BASE_SIZE = 384
 /** Guided-filter edge threshold (variance of lightness) */
 const BASE_EPS = 0.006
 
-/** Values stored per base-layer cell: gain and offset for lightness, a and b */
-const CELL = 6
+/**
+ * Values stored per base-layer cell: gain and offset for lightness, a and b, and
+ * the average lightness of the wider surroundings
+ */
+const CELL = 7
 
 /**
  * Local linear models over lightness, e.g. base = gain * L + offset. The same
@@ -29,6 +32,8 @@ const CELL = 6
  */
 export interface BaseLayer {
   cells: Float32Array
+  /** Bloom to add, linear RGB per cell; null when the look has none */
+  glow: Float32Array | null
   width: number
   height: number
 }
@@ -91,7 +96,63 @@ export function buildBaseLayer(image: Pixels, grade: Grade): BaseLayer {
       cells[i * CELL + c * 2 + 1] = offset[i]
     }
   }
-  return { cells, width, height }
+  const wide = Math.max(3, Math.round(Math.max(width, height) * 0.07))
+  let around = boxBlur(mean, width, height, wide)
+  around = boxBlur(around, width, height, wide)
+  for (let i = 0; i < n; i++) cells[i * CELL + 6] = around[i]
+  return { cells, glow: buildGlow(proxy.rgb, lab, width, height, grade), width, height }
+}
+
+/**
+ * Bloom and halation: light sources spill softly into their surroundings, with
+ * a warm rim close in, as they do on film. Broad bright areas such as clouds,
+ * snow or white walls are not light sources and stay crisp.
+ */
+function buildGlow(
+  rgb: Float32Array,
+  lab: Float32Array,
+  width: number,
+  height: number,
+  grade: Grade
+): Float32Array | null {
+  if (grade.glow <= 0) return null
+  const n = width * height
+  const size = Math.max(width, height)
+  const blur = (src: Float32Array, r: number) => {
+    let out = src
+    for (let pass = 0; pass < 3; pass++) out = boxBlur(out, width, height, r)
+    return out
+  }
+  const lightness = new Float32Array(n)
+  for (let i = 0; i < n; i++) lightness[i] = lab[i * 3]
+  const around = blur(lightness, Math.max(2, Math.round(size * 0.04)))
+
+  const surroundings = blur(lightness, Math.max(3, Math.round(size * 0.09)))
+  const isLight = lightness.map(
+    (L, i) =>
+      smoothstep(0.78, 0.95, L) *
+      smoothstep(0.14, 0.38, L - around[i]) *
+      // A lamp shines out of a darker scene; snow or a white dress does not
+      (1 - smoothstep(0.5, 0.68, surroundings[i]))
+  )
+  // Real lamps are few. Many scattered bright spots are sunlit leaves or water,
+  // where bloom would only look like haze.
+  const share = isLight.reduce((sum, w) => sum + w, 0) / n
+  const amount = grade.glow * (1 - smoothstep(0.008, 0.035, share))
+  if (amount <= 0) return null
+
+  const glow = new Float32Array(n * 3)
+  const rim = [1, 0.62, 0.42]
+  for (let c = 0; c < 3; c++) {
+    const source = new Float32Array(n)
+    for (let i = 0; i < n; i++) source[i] = rgb[i * 3 + c] * isLight[i]
+    const near = blur(source, Math.max(1, Math.round(size * 0.006)))
+    const far = blur(source, Math.max(2, Math.round(size * 0.03)))
+    for (let i = 0; i < n; i++) {
+      glow[i * 3 + c] = amount * (0.4 * near[i] * rim[c] + 0.9 * far[i])
+    }
+  }
+  return glow
 }
 
 /** Fixed per-position noise in [0, 1) used to break up banding when rounding */
@@ -116,8 +177,8 @@ export function renderStrip(
   fullHeight = strip.height
 ): Uint8ClampedArray {
   const { data, width } = strip
-  const { gains, curve, detail, lut, vignette } = grade
-  const { cells } = base
+  const { gains, curve, detail, lut, vignette, depth } = grade
+  const { cells, glow } = base
   const out = new Uint8ClampedArray(data.length)
   const local = new Float64Array(CELL)
   const lab = new Float64Array(3)
@@ -187,7 +248,11 @@ export function renderStrip(
               smoothstep(0.3, 1, frameRadius(x, y, width, fullHeight)) *
               (1 - smoothstep(0.55, 0.9, toned)) // lights stay lit
           : 1
-      const L1 = clamp(toned * shade, 0, 1)
+      // Let shaded areas fall back from their surroundings. Light areas are
+      // barely raised: brightening them is what makes a photo look like HDR.
+      const step = B - local[6]
+      const relief = depth * (step < 0 ? step : 0.15 * step) * 4 * B * (1 - B)
+      const L1 = clamp(toned * shade * (1 + relief), 0, 1)
 
       // In OKLab, scaling L, a and b together is a pure exposure change
       const k = L > 0.02 ? clamp(L1 / L, 0.1, 1.7) : 1
@@ -226,6 +291,17 @@ export function renderStrip(
 
       const s = gamutScale(L2, a2, b2)
       oklabToLinear(L2, a2 * s, b2 * s, rgb)
+      if (glow) {
+        const g00 = (row0 + bx0) * 3
+        const g10 = (row0 + bx1) * 3
+        const g01 = (row1 + bx0) * 3
+        const g11 = (row1 + bx1) * 3
+        for (let c = 0; c < 3; c++) {
+          const light =
+            glow[g00 + c] * w00 + glow[g10 + c] * w10 + glow[g01 + c] * w01 + glow[g11 + c] * w11
+          rgb[c] += light * Math.max(0, 1 - rgb[c])
+        }
+      }
       const n = dither(x, y) - 0.5
       out[i] = data[i] + (encodeSrgb(rgb[0]) - data[i]) * intensity + n
       out[i + 1] = data[i + 1] + (encodeSrgb(rgb[1]) - data[i + 1]) * intensity + n
