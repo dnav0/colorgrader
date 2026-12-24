@@ -1,0 +1,378 @@
+/**
+ * Grade solver: turns (photo, reference look) into a compact, smooth grade.
+ *
+ * The grade never copies the reference's colour distribution, because that
+ * depends on what is in the picture. It carries over how the reference was
+ * graded: contrast and black/white levels, split-toning, saturation, and how each
+ * family of colours is rendered. The photo's own exposure and white balance are
+ * corrected first, so one look behaves the same on very different photos.
+ */
+import {
+  HUE_SECTORS,
+  QUANTILES,
+  clamp,
+  estimateWhiteBalance,
+  lightnessQuantiles,
+  makeProxy,
+  measureProfile,
+  proxyToOklab,
+  sampleTint,
+  smoothstep,
+} from "./analysis"
+import type { Gains, Pixels, Profile } from "./analysis"
+
+/** Longest side of the image used for measurements */
+const ANALYSIS_SIZE = 256
+
+export const CURVE_SIZE = 1024
+export const LUT_SIZE = 33
+/** The colour table covers a and b in [-LUT_AB, LUT_AB] */
+export const LUT_AB = 0.36
+
+export interface Grade {
+  /** Linear white-balance gains */
+  gains: Gains
+  /** Tone curve over OKLab lightness 0-1 (exposure and look contrast) */
+  curve: Float32Array
+  /** Local-contrast multiplier over lightness */
+  detail: Float32Array
+  /** OKLab -> OKLab colour table, L fastest, then a, then b */
+  lut: Float32Array
+}
+
+/** Measure the grade carried by a reference image. */
+export function measureLook(reference: Pixels): Profile {
+  return measureProfile(proxyToOklab(makeProxy(reference, ANALYSIS_SIZE), [1, 1, 1]))
+}
+
+// ----------------------------------------------------------------------------
+// Tone
+// ----------------------------------------------------------------------------
+
+/** Weight the middle of the frame, where the subject usually is. */
+function centreWeights(width: number, height: number): Float32Array {
+  const w = new Float32Array(width * height)
+  for (let y = 0; y < height; y++) {
+    const dy = ((y + 0.5) / height - 0.5) * 2
+    for (let x = 0; x < width; x++) {
+      const dx = ((x + 0.5) / width - 0.5) * 2
+      w[y * width + x] = 0.35 + 0.65 * Math.exp(-1.6 * (dx * dx + dy * dy))
+    }
+  }
+  return w
+}
+
+/**
+ * Exposure correction as a factor on OKLab lightness.
+ *
+ * Photos inside a normal brightness band are left alone. Outside it they are
+ * moved part of the way in; scenes that look intentionally dark (true highlights
+ * alongside deep shadows) or bright (snow, high-key) move less.
+ */
+function exposureFactor(lab: Float32Array, weights: Float32Array): number {
+  const at = (tone: Float32Array, p: number) => tone[QUANTILES.indexOf(p)]
+  const highlights = at(lightnessQuantiles(lab), 0.98)
+  const lowKey = smoothstep(0.62, 0.85, highlights)
+
+  // With real highlights in the frame, black areas are background, not a sign
+  // of underexposure: judge the exposure by what is lit
+  const lit = weights.map(
+    (w, i) => w * (1 - 0.92 * lowKey * (1 - smoothstep(0.14, 0.34, lab[i * 3])))
+  ) as Float32Array
+  const tone = lightnessQuantiles(lab, lit)
+  const key = 0.25 * at(tone, 0.3) + 0.5 * at(tone, 0.5) + 0.25 * at(tone, 0.7)
+
+  const LOW = 0.54
+  const HIGH = 0.76
+  if (key < LOW) {
+    const amount = 0.75 - 0.3 * lowKey
+    return clamp(1 + amount * (LOW / Math.max(0.12, key) - 1), 1, 1.55)
+  }
+  if (key > HIGH) return clamp(1 + 0.5 * (HIGH / key - 1), 0.88, 1)
+  return 1
+}
+
+/** Apply an exposure factor; black and white stay where they are. */
+function expose(L: number, factor: number): number {
+  if (factor <= 1) return L * (factor + (1 - factor) * smoothstep(0.7, 1, L))
+  // Highlight shoulder, plus a toe so that lifting does not grey the blacks
+  const lifted = (L * factor) / (1 + (factor - 1) * Math.pow(L, 2.2))
+  const toe = smoothstep(0, 0.3, L)
+  return L + (lifted - L) * toe
+}
+
+/**
+ * Extra lift for the darker midtones of high-contrast scenes, such as a face
+ * against a bright sky.
+ */
+function backlightLift(tone: Float32Array): number {
+  const spread = tone[QUANTILES.indexOf(0.9)] - tone[QUANTILES.indexOf(0.2)]
+  return 0.06 * smoothstep(0.42, 0.7, spread)
+}
+
+/**
+ * Curve offsets towards the reference tonality, limited so that the look's
+ * contrast and black/white levels transfer but its scene brightness does not.
+ */
+function lookOffset(photo: Float32Array, look: Float32Array): (L: number) => number {
+  const offsets = QUANTILES.map((p, i) => {
+    const d = look[i] - photo[i]
+    const ends = Math.abs(p - 0.5) * 2
+    const limit =
+      d < 0
+        ? 0.085 - 0.06 * (p > 0.5 ? ends : 0) // keep whites bright
+        : 0.07 + 0.01 * ends
+    return limit * Math.tanh((0.62 * d) / limit)
+  })
+  return (L) => {
+    let sw = 1e-6
+    let s = 0
+    for (let i = 0; i < offsets.length; i++) {
+      const d = (L - photo[i]) / 0.09
+      const w = Math.exp(-0.5 * d * d)
+      sw += w
+      s += w * offsets[i]
+    }
+    // Outside the photo's range, hold the nearest end
+    if (sw < 1e-3) return L < photo[0] ? offsets[0] : offsets[offsets.length - 1]
+    return s / sw
+  }
+}
+
+function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
+  const exposed = photo.map((L) => expose(L, exposure)) as Float32Array
+  const offset = lookOffset(exposed, look)
+  const lift = backlightLift(exposed)
+  const curve = new Float32Array(CURVE_SIZE)
+  for (let i = 0; i < CURVE_SIZE; i++) {
+    const L = expose(i / (CURVE_SIZE - 1), exposure)
+    const d = offset(L)
+    // Black stays anchored (a slight matte lift at most) and white stays white
+    const guard =
+      d > 0
+        ? (0.25 + 0.75 * smoothstep(0, 0.4, L)) * (1 - smoothstep(0.8, 1, L))
+        : smoothstep(0, 0.25, L) * (1 - 0.75 * smoothstep(0.75, 0.97, L))
+    const shadows = lift * smoothstep(0.12, 0.34, L) * (1 - smoothstep(0.4, 0.72, L))
+    curve[i] = L + d * guard + shadows
+  }
+  // Keep the slope in a range that neither posterises nor flattens
+  const step = 1 / (CURVE_SIZE - 1)
+  const mid = CURVE_SIZE >> 1
+  const limited = new Float32Array(CURVE_SIZE)
+  limited[mid] = curve[mid]
+  const slope = (i: number) => {
+    const cap = Math.max(1.6, exposure * 1.35)
+    return clamp((curve[i] - curve[i - 1]) / step, 0.4, cap) * step
+  }
+  for (let i = mid + 1; i < CURVE_SIZE; i++) limited[i] = limited[i - 1] + slope(i)
+  for (let i = mid; i > 0; i--) limited[i - 1] = limited[i] - slope(i)
+
+  const detail = new Float32Array(CURVE_SIZE)
+  for (let i = 0; i < CURVE_SIZE; i++) {
+    limited[i] = clamp(limited[i], 0, 1)
+    const lo = Math.max(0, i - 8)
+    const hi = Math.min(CURVE_SIZE - 1, i + 8)
+    const g = (limited[hi] - limited[lo]) / ((hi - lo) * step)
+    // Texture follows the curve only partly, and never amplifies deep shadows
+    const cap = 1 + 0.2 * smoothstep(0.15, 0.45, limited[i])
+    detail[i] = clamp(Math.sqrt(Math.max(0, g)), 0.8, cap)
+  }
+  return { curve: limited, detail }
+}
+
+// ----------------------------------------------------------------------------
+// Colour
+// ----------------------------------------------------------------------------
+
+/** How much a colour looks like human skin (any tone), 0-1. */
+export function skinWeight(L: number, a: number, b: number): number {
+  const c = Math.hypot(a, b)
+  if (c < 0.008) return 0
+  const h = (Math.atan2(b, a) * 180) / Math.PI
+  // Flushed skin (nose, cheeks, lips) reaches into pink, but only at modest
+  // saturation; anything stronger there is clothing or neon
+  const limit = 0.11 + 0.05 * smoothstep(0, 35, h)
+  return (
+    smoothstep(-24, 6, h) *
+    (1 - smoothstep(72, 92, h)) *
+    smoothstep(0.008, 0.032, c) *
+    (1 - smoothstep(limit, limit + 0.05, c)) *
+    smoothstep(0.15, 0.3, L)
+  )
+}
+
+/** Hue of healthy skin, shared closely by all skin tones */
+const SKIN_HUE = (52 * Math.PI) / 180
+const SKIN_AXIS = [Math.cos(SKIN_HUE), Math.sin(SKIN_HUE)]
+
+interface SectorShift {
+  hue: number
+  gain: number
+  lift: number
+}
+
+/** Match like with like: sky to sky, foliage to foliage. */
+function sectorShifts(photo: Profile, look: Profile): SectorShift[] {
+  return look.sectors.map((r, k) => {
+    const s = photo.sectors[k]
+    // Needs evidence in the look; the photo only has to contain the colour
+    const w = smoothstep(0.004, 0.05, r.mass) * smoothstep(0, 0.01, s.mass)
+    if (w === 0) return { hue: 0, gain: 1, lift: 0 }
+    return {
+      hue: clamp(0.7 * (r.hue - s.hue), -0.3, 0.3) * w,
+      gain: Math.pow(clamp(r.chroma / Math.max(0.02, s.chroma), 0.5, 2), 0.4 * w),
+      lift: clamp(0.3 * (r.lightness - s.lightness), -0.05, 0.03) * w,
+    }
+  })
+}
+
+function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Array {
+  const N = LUT_SIZE
+  const lut = new Float32Array(N * N * N * 3)
+  const shifts = sectorShifts(photo, look)
+
+  const ratio = clamp(look.chroma / Math.max(0.012, photo.chroma), 0.15, 3)
+  const saturation = clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
+
+  // The look's tint is indexed from its own black to its own white, so place
+  // that range on the photo's graded black and white
+  const graded = (L: number) => curve[Math.round(clamp(L, 0, 1) * (CURVE_SIZE - 1))]
+  const black = graded(photo.tone[1])
+  const range = Math.max(0.25, graded(photo.tone[photo.tone.length - 2]) - black)
+
+  const TINT_LIMIT = 0.066
+  const CAST_LIMIT = 0.022
+  for (let k = 0; k < N; k++) {
+    const b = (k / (N - 1) - 0.5) * 2 * LUT_AB
+    for (let j = 0; j < N; j++) {
+      const a = (j / (N - 1) - 0.5) * 2 * LUT_AB
+      const c = Math.hypot(a, b)
+      let h = Math.atan2(b, a)
+      if (h < 0) h += 2 * Math.PI
+
+      // Blend neighbouring hue families
+      const x = (h / (2 * Math.PI)) * HUE_SECTORS
+      const k0 = Math.floor(x) % HUE_SECTORS
+      const f = smoothstep(0, 1, x - Math.floor(x))
+      const s0 = shifts[k0]
+      const s1 = shifts[(k0 + 1) % HUE_SECTORS]
+      const vivid = smoothstep(0.01, 0.06, c)
+      const hueShift = (s0.hue * (1 - f) + s1.hue * f) * vivid
+      const hueGain = 1 + (s0.gain * (1 - f) + s1.gain * f - 1) * vivid
+      const hueLift = (s0.lift * (1 - f) + s1.lift * f) * smoothstep(0.03, 0.12, c)
+
+      for (let i = 0; i < N; i++) {
+        const L = i / (N - 1)
+        const skin = skinWeight(L, a, b)
+
+        // Saturation. Boosts act like vibrance: already vivid colours get less.
+        let gain = saturation * hueGain
+        if (gain > 1) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
+        gain = gain * (1 - skin) + clamp(gain, 0.74, 1.04) * skin
+        // Deep shadows lose colour, as they do on film; this also hides noise
+        gain *= 0.35 + 0.65 * smoothstep(0.03, 0.26, L)
+
+        // Skin keeps its hue, and stray reds and yellows ease towards healthy
+        const turn =
+          hueShift * (1 - 0.9 * skin) + 0.3 * (SKIN_HUE - Math.atan2(b, a)) * skin
+        const cos = Math.cos(turn) * gain
+        const sin = Math.sin(turn) * gain
+        let na = a * cos - b * sin
+        let nb = a * sin + b * cos
+
+        // Split-toning
+        const t = (L - black) / range
+        let ta = sampleTint(look.tint, t, 0)
+        let tb = sampleTint(look.tint, t, 1)
+        const m = Math.hypot(ta, tb)
+        if (m > 1e-5) {
+          // Real blacks and whites carry little tint
+          const window = smoothstep(0.04, 0.42, L) * (1 - 0.8 * smoothstep(0.84, 1, L))
+          // A tint opposing a vivid colour muddies it, so it backs off there
+          const opposing = c > 1e-4 ? Math.max(0, -(ta * a + tb * b) / (m * c)) : 0
+          const crossing = c > 1e-4 ? Math.abs(ta * b - tb * a) / (m * c) : 0
+          const respect =
+            1 - (0.55 * opposing + 0.35 * crossing) * smoothstep(0.04, 0.14, c)
+          const scale =
+            ((TINT_LIMIT * Math.tanh((0.95 * m) / TINT_LIMIT)) / m) * window * respect
+          ta *= scale
+          tb *= scale
+          if (skin > 0) {
+            // Skin accepts warmth; tints across the skin axis turn it sickly
+            const along = ta * SKIN_AXIS[0] + tb * SKIN_AXIS[1]
+            const keepA = Math.max(0, along) * SKIN_AXIS[0]
+            const keepB = Math.max(0, along) * SKIN_AXIS[1]
+            const sa = keepA * 0.75 + (ta - keepA) * 0.4
+            const sb = keepB * 0.75 + (tb - keepB) * 0.4
+            ta += (sa - ta) * skin
+            tb += (sb - tb) * skin
+          }
+          na += ta
+          nb += tb
+        }
+
+        // Colour cast that white balance left in the photo's neutrals: replace
+        // it with the look's tint instead of stacking one on the other
+        const ra = sampleTint(photo.tint, t, 0)
+        const rb = sampleTint(photo.tint, t, 1)
+        const rm = Math.hypot(ra, rb)
+        if (rm > 1e-5) {
+          const neutral = 1 - smoothstep(0.045, 0.12, c)
+          const scale =
+            ((CAST_LIMIT * Math.tanh((0.6 * rm) / CAST_LIMIT)) / rm) *
+            neutral *
+            smoothstep(0.04, 0.42, L) *
+            (1 - 0.6 * skin)
+          na -= ra * scale
+          nb -= rb * scale
+        }
+
+        // Added colour gets denser, not brighter (subtractive, like dye)
+        const added = Math.max(0, Math.hypot(na, nb) - c)
+        const o = (i + N * (j + N * k)) * 3
+        lut[o] = clamp(L + hueLift * (1 - skin) - 0.22 * added * smoothstep(0.1, 0.5, L), 0, 1)
+        lut[o + 1] = na
+        lut[o + 2] = nb
+      }
+    }
+  }
+  return lut
+}
+
+// ----------------------------------------------------------------------------
+// Entry point
+// ----------------------------------------------------------------------------
+
+/** Solve the grade that gives `photo` the character of `look`. */
+export function solveGrade(photo: Pixels, look: Profile): Grade {
+  const proxy = makeProxy(photo, ANALYSIS_SIZE)
+  const gains = estimateWhiteBalance(proxy)
+  const lab = proxyToOklab(proxy, gains)
+
+  const exposure = exposureFactor(lab, centreWeights(proxy.width, proxy.height))
+  const { curve, detail } = buildCurve(exposure, lightnessQuantiles(lab), look.tone)
+
+  // Colour is compared after exposure, on equal terms with the reference
+  for (let i = 0; i < lab.length; i += 3) {
+    const L = lab[i]
+    const k = L > 1e-4 ? expose(L, exposure) / L : 1
+    lab[i] = L * k
+    lab[i + 1] *= k
+    lab[i + 2] *= k
+  }
+  const profile = measureProfile(lab)
+  const lut = buildLut(profile, look, identityAfter(exposure, curve))
+  return { gains, curve, detail, lut }
+}
+
+/** The part of `curve` that acts after exposure, sampled over exposed lightness */
+function identityAfter(exposure: number, curve: Float32Array): Float32Array {
+  const out = new Float32Array(CURVE_SIZE)
+  let j = 0
+  for (let i = 0; i < CURVE_SIZE; i++) {
+    const target = i / (CURVE_SIZE - 1)
+    while (j < CURVE_SIZE - 1 && expose(j / (CURVE_SIZE - 1), exposure) < target) j++
+    out[i] = curve[j]
+  }
+  return out
+}

@@ -6,7 +6,7 @@ interface ProcessingIndicatorProps {
   isVisible: boolean
   className?: string
   /** Key that changes when a new processing cycle starts (for animation reset) */
-  processingKey?: number
+  processingKey?: string
 }
 
 const PROCESSING_STEPS = [
@@ -24,7 +24,7 @@ const PROCESSING_STEPS = [
  * - Reduced motion support
  * - Spring-based entrance/exit animations
  */
-export function ProcessingIndicator({ isVisible, className, processingKey = 0 }: ProcessingIndicatorProps) {
+export function ProcessingIndicator({ isVisible, className, processingKey }: ProcessingIndicatorProps) {
   const prefersReducedMotion = useReducedMotion()
   const [stepIndex, setStepIndex] = useState(0)
 
@@ -49,7 +49,8 @@ export function ProcessingIndicator({ isVisible, className, processingKey = 0 }:
       {isVisible && (
         <motion.div
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          // Most grades finish before the delay, so the photo doesn't flash
+          animate={{ opacity: 1, transition: { delay: 0.35, duration: 0.2, ease: "easeOut" } }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
           className={cn(

@@ -12,7 +12,7 @@ interface UseImageUploadReturn {
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png"]
 const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
-const MAX_DIMENSION = 4096
+const MAX_MEGAPIXELS = 64
 const LARGE_IMAGE_THRESHOLD = 3000 // Warn above this dimension
 
 interface ValidationResult {
@@ -40,9 +40,9 @@ function validateFile(file: File): Promise<ValidationResult> {
 
     img.onload = () => {
       URL.revokeObjectURL(objectUrl)
-      if (img.width > MAX_DIMENSION || img.height > MAX_DIMENSION) {
+      if (img.width * img.height > MAX_MEGAPIXELS * 1e6) {
         resolve({
-          error: `Image dimensions must be ${MAX_DIMENSION}x${MAX_DIMENSION} or smaller`,
+          error: `Image must be ${MAX_MEGAPIXELS} megapixels or smaller`,
           warning: null,
         })
       } else if (img.width > LARGE_IMAGE_THRESHOLD || img.height > LARGE_IMAGE_THRESHOLD) {

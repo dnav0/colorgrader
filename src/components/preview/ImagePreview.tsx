@@ -1,25 +1,55 @@
-import { useState, useCallback } from "react"
+import { useState, useCallback, useLayoutEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ProcessingIndicator } from "@/components/ui/ProcessingIndicator"
 
 interface ImagePreviewProps {
   originalSrc: string
-  processedSrc?: string | null
+  /** The photo graded at full strength, blended over the original */
+  gradedCanvas?: HTMLCanvasElement | null
+  /** Strength of the grade (0-100) */
+  intensity?: number
   fileName?: string
   className?: string
   isProcessing?: boolean
-  processingKey?: number
+  processingKey?: string
 }
 
-export function ImagePreview({ originalSrc, processedSrc, fileName, className, isProcessing = false, processingKey = 0 }: ImagePreviewProps) {
+/** Shows a canvas in the React tree, stretched over the image below it */
+function CanvasLayer({ source, opacity }: { source: HTMLCanvasElement; opacity: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  useLayoutEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    canvas.width = source.width
+    canvas.height = source.height
+    canvas.getContext("2d")?.drawImage(source, 0, 0)
+  }, [source])
+
+  return (
+    <canvas
+      ref={ref}
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full"
+      style={{ opacity }}
+    />
+  )
+}
+
+export function ImagePreview({
+  originalSrc,
+  gradedCanvas,
+  intensity = 100,
+  fileName,
+  className,
+  isProcessing = false,
+  processingKey,
+}: ImagePreviewProps) {
   const [isLoaded, setIsLoaded] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
 
-  const hasColorGrade = !!processedSrc
-
-  // Determine which image to display
-  const displaySrc = showOriginal || !processedSrc ? originalSrc : processedSrc
+  const hasColorGrade = !!gradedCanvas
 
   const handleToggleOriginal = useCallback(() => {
     setShowOriginal(prev => !prev)
@@ -70,7 +100,7 @@ export function ImagePreview({ originalSrc, processedSrc, fileName, className, i
 
         {/* Image - constrained to max height on desktop */}
         <img
-          src={displaySrc}
+          src={originalSrc}
           alt={fileName || "Uploaded image"}
           onLoad={handleImageLoad}
           className={cn(
@@ -82,6 +112,11 @@ export function ImagePreview({ originalSrc, processedSrc, fileName, className, i
             isLoaded ? "opacity-100" : "opacity-0"
           )}
         />
+
+        {/* Graded layer: its opacity is the intensity, so the slider is instant */}
+        {gradedCanvas && isLoaded && (
+          <CanvasLayer source={gradedCanvas} opacity={showOriginal ? 0 : intensity / 100} />
+        )}
 
         {/* Loading placeholder - subtle pulse while image loads */}
         {!isLoaded && (

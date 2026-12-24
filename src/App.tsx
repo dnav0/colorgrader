@@ -17,13 +17,13 @@ function App() {
   const {
     selectedLook,
     intensity,
-    processedImageUrl,
+    gradedCanvas,
+    exportSize,
     isProcessing,
-    processingKey,
     selectLook,
     setIntensity,
     reset: resetColorTransfer,
-    getProcessedCanvas,
+    renderFullSize,
   } = useColorTransfer(imageUrl)
 
   // Export panel visibility state
@@ -77,7 +77,7 @@ function App() {
               <ImagePlus className="w-4 h-4" />
               <span className="hidden sm:inline">New Image</span>
             </Button>
-            {processedImageUrl && (
+            {gradedCanvas && (
               <div className="relative">
                 <Button
                   ref={exportButtonRef}
@@ -108,9 +108,10 @@ function App() {
                     />
                     <div className="absolute top-full right-0 mt-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                       <ExportPanel
-                        sourceCanvas={getProcessedCanvas()}
+                        size={exportSize}
+                        renderImage={renderFullSize}
                         onClose={() => setShowExportPanel(false)}
-                        disabled={!processedImageUrl}
+                        disabled={isProcessing}
                       />
                     </div>
                   </>
@@ -134,10 +135,11 @@ function App() {
             <div className="relative" aria-busy={isProcessing} aria-live="polite">
               <ImagePreview
                 originalSrc={imageUrl!}
-                processedSrc={processedImageUrl}
+                gradedCanvas={gradedCanvas}
+                intensity={intensity}
                 fileName={image?.name}
                 isProcessing={isProcessing}
-                processingKey={processingKey}
+                processingKey={selectedLook?.id}
               />
               {/* Screen reader announcement for processing state */}
               <span className="sr-only" role="status">

@@ -5,8 +5,10 @@ import { IG_PRESETS, exportImage } from "@/lib/export"
 import type { CropPreset } from "@/lib/export"
 
 interface ExportPanelProps {
-  /** Canvas with processed image for export */
-  sourceCanvas: HTMLCanvasElement | null
+  /** Pixel size of the full-resolution image */
+  size: { width: number; height: number } | null
+  /** Renders the graded photo at full resolution */
+  renderImage: () => Promise<HTMLCanvasElement>
   /** Close the export panel */
   onClose: () => void
   /** Disable export when no processed image */
@@ -28,7 +30,8 @@ type ImageFormat = "png" | "jpeg"
  * - Estimated file size display
  */
 export function ExportPanel({
-  sourceCanvas,
+  size,
+  renderImage,
   onClose,
   disabled = false,
   className,
@@ -62,9 +65,9 @@ export function ExportPanel({
 
   // Estimate file size based on format and canvas dimensions
   const estimateSize = (): string => {
-    if (!sourceCanvas) return "—"
+    if (!size) return "—"
 
-    const pixels = sourceCanvas.width * sourceCanvas.height
+    const pixels = size.width * size.height
 
     // Rough estimates: JPEG at 92% ~ 0.5 bytes/pixel, PNG ~ 1.5 bytes/pixel
     let bytes: number
@@ -92,13 +95,13 @@ export function ExportPanel({
   }
 
   const handleExport = async () => {
-    if (!sourceCanvas || disabled) return
+    if (!size || disabled) return
 
     setIsExporting(true)
     setExportSuccess(false)
     setExportError(null)
     try {
-      await exportImage(sourceCanvas, {
+      await exportImage(await renderImage(), {
         format,
         quality,
         preset: selectedPreset ?? undefined,
@@ -289,7 +292,7 @@ export function ExportPanel({
       {/* Export Button with Success Feedback */}
       <Button
         onClick={handleExport}
-        disabled={disabled || !sourceCanvas || isExporting}
+        disabled={disabled || !size || isExporting}
         aria-busy={isExporting}
         className={cn(
           "w-full py-3 text-base font-medium",

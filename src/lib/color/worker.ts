@@ -1,73 +1,61 @@
 /**
- * Web Worker for SOT color transfer processing
- *
- * Runs the Sliced Optimal Transport algorithm off the main thread
- * to prevent UI blocking during heavy pixel operations.
- *
- * Uses transferable ArrayBuffers for zero-copy data passing.
+ * Colour worker: solves grades and renders image strips off the main thread.
  */
-import { transferColor } from "./transfer"
+import { measureLook, solveGrade } from "./grade"
+import { buildBaseLayer, renderStrip } from "./render"
+import type { Pixels, Profile } from "./analysis"
+import type { Grade } from "./grade"
+import type { BaseLayer } from "./render"
 
-/**
- * Input message to the worker
- */
-export interface WorkerInput {
-  /** Source image pixels (RGBA) */
-  sourceBuffer: ArrayBuffer
-  /** Source image width */
-  sourceWidth: number
-  /** Source image height */
-  sourceHeight: number
-  /** Reference image pixels (RGBA) */
-  refBuffer: ArrayBuffer
-  /** Reference image width */
-  refWidth: number
-  /** Reference image height */
-  refHeight: number
-  /** Transfer intensity (0-1) */
-  intensity: number
-  /** Number of SOT slices (optional, default 64) */
-  sliceCount?: number
+/** Everything needed to render a photo at any size */
+export interface SolvedGrade {
+  grade: Grade
+  base: BaseLayer
 }
 
-/**
- * Output message from the worker
- */
-export interface WorkerOutput {
-  /** Processed pixels (RGBA) */
-  buffer: ArrayBuffer
+export type WorkerRequest =
+  | { type: "measure"; reference: Pixels }
+  | { type: "solve"; photo: Pixels; look: Profile }
+  | {
+      type: "render"
+      strip: Pixels
+      solved: SolvedGrade
+      intensity: number
+      top: number
+      fullHeight: number
+    }
+
+export type WorkerResponse =
+  | { id: number; result: Profile | SolvedGrade | Uint8ClampedArray }
+  | { id: number; error: string }
+
+function run(request: WorkerRequest): Profile | SolvedGrade | Uint8ClampedArray {
+  switch (request.type) {
+    case "measure":
+      return measureLook(request.reference)
+    case "solve": {
+      const grade = solveGrade(request.photo, request.look)
+      return { grade, base: buildBaseLayer(request.photo, grade) }
+    }
+    case "render":
+      return renderStrip(
+        request.strip,
+        request.solved.grade,
+        request.solved.base,
+        request.intensity,
+        request.top,
+        request.fullHeight
+      )
+  }
 }
 
-self.onmessage = (e: MessageEvent<WorkerInput>) => {
-  const {
-    sourceBuffer,
-    sourceWidth,
-    sourceHeight,
-    refBuffer,
-    refWidth,
-    refHeight,
-    intensity,
-    sliceCount = 64,
-  } = e.data
-
-  // Wrap buffers as typed arrays
-  const sourcePixels = new Uint8ClampedArray(sourceBuffer)
-  const refPixels = new Uint8ClampedArray(refBuffer)
-
-  // Apply SOT color transfer
-  const resultPixels = transferColor(
-    sourcePixels,
-    sourceWidth,
-    sourceHeight,
-    refPixels,
-    refWidth,
-    refHeight,
-    intensity,
-    sliceCount
-  )
-
-  // Transfer result back to main thread (zero-copy)
-  const resultBuffer = resultPixels.buffer as ArrayBuffer
-  const message: WorkerOutput = { buffer: resultBuffer }
-  ;(self as unknown as Worker).postMessage(message, [resultBuffer])
+self.onmessage = (e: MessageEvent<{ id: number; request: WorkerRequest }>) => {
+  const { id, request } = e.data
+  try {
+    const result = run(request)
+    const transfer = result instanceof Uint8ClampedArray ? [result.buffer as ArrayBuffer] : []
+    self.postMessage({ id, result } satisfies WorkerResponse, { transfer })
+  } catch (error) {
+    self.postMessage({ id, error: String(error) } satisfies WorkerResponse)
+  }
 }

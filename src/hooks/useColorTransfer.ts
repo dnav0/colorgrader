@@ -1,266 +1,194 @@
 import { useState, useCallback, useEffect, useRef } from "react"
-import { processImageInWorker } from "@/lib/color"
+import { measureLook, renderGrade, solveGrade, warmUp } from "@/lib/color"
+import type { Profile, SolvedGrade } from "@/lib/color"
 import type { ReferenceLook } from "@/data/reference-looks"
 import { loadReferenceImageData } from "@/data/reference-looks"
+
+/** Longest side of the on-screen preview */
+const PREVIEW_SIZE = 1600
+
+const DEFAULT_INTENSITY = 75
+
+/** iOS Safari refuses to create canvases above 16.7 megapixels */
+const isIOS =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1)
+const MAX_EXPORT_PIXELS = isIOS ? 4096 * 4096 : Infinity
+
+interface GradedPreview {
+  sourceUrl: string
+  lookId: string
+  /** The photo at full intensity; the UI blends it over the original */
+  canvas: HTMLCanvasElement
+  solved: SolvedGrade
+  /** Size of the exported image */
+  exportSize: { width: number; height: number }
+}
 
 interface UseColorTransferReturn {
   /** Currently selected reference look */
   selectedLook: ReferenceLook | null
-  /** Intensity of color transfer (0-100) */
+  /** Strength of the grade (0-100) */
   intensity: number
-  /** Object URL of processed image */
-  processedImageUrl: string | null
-  /** Whether processing is in progress */
+  /** Preview graded at full strength, null until one is ready */
+  gradedCanvas: HTMLCanvasElement | null
+  /** Pixel size of the exported image, null until a grade is ready */
+  exportSize: { width: number; height: number } | null
+  /** Whether a grade is being prepared */
   isProcessing: boolean
-  /** Counter that increments each time processing starts (for animation reset) */
-  processingKey: number
   /** Select a reference look */
   selectLook: (look: ReferenceLook) => void
-  /** Update intensity value */
+  /** Update the strength of the grade */
   setIntensity: (value: number) => void
   /** Reset to initial state */
   reset: () => void
-  /** Get the processed canvas for export (null if no processed image) */
-  getProcessedCanvas: () => HTMLCanvasElement | null
+  /** Render the graded photo at full resolution */
+  renderFullSize: () => Promise<HTMLCanvasElement>
 }
 
-// Cache for loaded reference ImageData to avoid reloading
-const referenceImageCache = new Map<string, ImageData>()
+const lookProfiles = new Map<string, Promise<Profile>>()
+
+/** Each look is measured once per session */
+function getLookProfile(look: ReferenceLook): Promise<Profile> {
+  let profile = lookProfiles.get(look.id)
+  if (!profile) {
+    profile = loadReferenceImageData(look).then(measureLook)
+    profile.catch(() => lookProfiles.delete(look.id))
+    lookProfiles.set(look.id, profile)
+  }
+  return profile
+}
+
+function drawScaled(img: HTMLImageElement, scale: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas")
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })
+  if (!ctx) throw new Error("Could not get canvas context")
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+async function decode(url: string): Promise<HTMLImageElement> {
+  const img = new Image()
+  img.src = url
+  await img.decode()
+  return img
+}
+
+interface Photo {
+  url: string
+  img: Promise<HTMLImageElement>
+  /** Preview-sized copy */
+  preview: Promise<HTMLCanvasElement>
+}
+
+function openPhoto(url: string): Photo {
+  const img = decode(url)
+  const preview = img.then((i) =>
+    drawScaled(i, Math.min(1, PREVIEW_SIZE / Math.max(i.naturalWidth, i.naturalHeight)))
+  )
+  // Failures are reported when a look is applied
+  preview.catch(() => {})
+  return { url, img, preview }
+}
+
+const exportScale = (img: HTMLImageElement) =>
+  Math.min(1, Math.sqrt(MAX_EXPORT_PIXELS / (img.naturalWidth * img.naturalHeight)))
 
 /**
- * Hook for managing SOT color transfer state and processing
+ * Manages the selected look and the graded result.
  *
- * Orchestrates the color matching flow:
- * 1. User selects a reference look
- * 2. Reference image is loaded (cached after first load)
- * 3. Source image is processed with SOT color transfer
- * 4. Intensity slider allows real-time adjustment
- *
- * Features:
- * - Sliced Optimal Transport for S-tier color matching
- * - Web Worker processing for non-blocking UI
- * - Reference image caching for instant re-selection
- * - Debounced intensity changes to avoid excessive processing
- * - Automatic cleanup of object URLs
- * - Previous result shown while new one processes (no flicker)
+ * Choosing a look solves the grade once on a preview-sized copy. Changing the
+ * intensity costs nothing, because it only blends the preview over the original.
+ * The full-resolution image is rendered on export, from the same solved grade.
  */
-export function useColorTransfer(
-  sourceImageUrl: string | null
-): UseColorTransferReturn {
+export function useColorTransfer(sourceImageUrl: string | null): UseColorTransferReturn {
   const [selectedLook, setSelectedLook] = useState<ReferenceLook | null>(null)
-  const [intensity, setIntensityState] = useState(75)
-  const [processedImageUrl, setProcessedImageUrl] = useState<string | null>(null)
-  const [isProcessing, setIsProcessing] = useState(false)
-  const [processingKey, setProcessingKey] = useState(0)
+  const [intensity, setIntensity] = useState(DEFAULT_INTENSITY)
+  const [result, setResult] = useState<GradedPreview | null>(null)
+  const [failure, setFailure] = useState<{ sourceUrl: string; lookId: string } | null>(null)
+  const photoRef = useRef<Photo | null>(null)
 
-  // Refs for cleanup and debouncing
-  const processedUrlRef = useRef<string | null>(null)
-  const processedCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const processingAbortRef = useRef<boolean>(false)
+  // Get ready while the user is still choosing a look
+  useEffect(() => {
+    if (!sourceImageUrl) return
+    warmUp()
+    photoRef.current = openPhoto(sourceImageUrl)
+  }, [sourceImageUrl])
 
-  // Cleanup object URL when component unmounts or URL changes
-  const cleanupProcessedUrl = useCallback(() => {
-    if (processedUrlRef.current) {
-      URL.revokeObjectURL(processedUrlRef.current)
-      processedUrlRef.current = null
-    }
-  }, [])
+  useEffect(() => {
+    const opened = photoRef.current
+    if (!sourceImageUrl || !selectedLook || opened?.url !== sourceImageUrl) return
+    let cancelled = false
 
-  /**
-   * Load reference image data (with caching)
-   */
-  const getRefImageData = useCallback(
-    async (look: ReferenceLook): Promise<ImageData> => {
-      // Check cache first
-      const cached = referenceImageCache.get(look.id)
-      if (cached) {
-        return cached
-      }
-
-      // Load and cache
-      const imageData = await loadReferenceImageData(look)
-      referenceImageCache.set(look.id, imageData)
-      return imageData
-    },
-    []
-  )
-
-  /**
-   * Process image with current look and intensity using SOT
-   */
-  const processImage = useCallback(
-    async (look: ReferenceLook, intensityValue: number) => {
-      if (!sourceImageUrl) return
-
-      setIsProcessing(true)
-      setProcessingKey((k) => k + 1) // Increment to signal new processing cycle
-      processingAbortRef.current = false
-
+    const run = async () => {
+      const { img, preview } = opened
       try {
-        // Load source image into canvas to get ImageData
-        const img = new Image()
-        img.crossOrigin = "anonymous"
-
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve()
-          img.onerror = () => reject(new Error("Failed to load image"))
-          img.src = sourceImageUrl
+        const [photo, source, look] = await Promise.all([img, preview, getLookProfile(selectedLook)])
+        if (cancelled) return
+        const pixels = source.getContext("2d")!.getImageData(0, 0, source.width, source.height)
+        const solved = await solveGrade(pixels, look)
+        if (cancelled) return
+        const canvas = await renderGrade(source, solved, 1)
+        if (cancelled) return
+        const scale = exportScale(photo)
+        setResult({
+          sourceUrl: sourceImageUrl,
+          lookId: selectedLook.id,
+          canvas,
+          solved,
+          exportSize: {
+            width: Math.round(photo.naturalWidth * scale),
+            height: Math.round(photo.naturalHeight * scale),
+          },
         })
-
-        // Check if processing was aborted while loading
-        if (processingAbortRef.current) return
-
-        // Create canvas and get source image data
-        const canvas = document.createElement("canvas")
-        canvas.width = img.naturalWidth
-        canvas.height = img.naturalHeight
-        const ctx = canvas.getContext("2d")
-
-        if (!ctx) {
-          throw new Error("Could not get canvas context")
-        }
-
-        ctx.drawImage(img, 0, 0)
-        const sourceImageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-
-        // Check if processing was aborted
-        if (processingAbortRef.current) return
-
-        // Load reference image data (from cache or thumbnail)
-        const refImageData = await getRefImageData(look)
-
-        // Check if processing was aborted
-        if (processingAbortRef.current) return
-
-        // Process with SOT in Web Worker (intensity converted to 0-1 range)
-        const processedData = await processImageInWorker(
-          sourceImageData,
-          refImageData,
-          intensityValue / 100
-        )
-
-        // Check if processing was aborted
-        if (processingAbortRef.current) return
-
-        // Put processed data back on canvas
-        ctx.putImageData(processedData, 0, 0)
-
-        // Store canvas reference for export
-        processedCanvasRef.current = canvas
-
-        // Convert to blob and create object URL
-        const blob = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob((b) => {
-            if (b) resolve(b)
-            else reject(new Error("Failed to create blob"))
-          }, "image/png")
-        })
-
-        // Check if processing was aborted
-        if (processingAbortRef.current) return
-
-        // Cleanup previous URL before setting new one
-        cleanupProcessedUrl()
-
-        const url = URL.createObjectURL(blob)
-        processedUrlRef.current = url
-        setProcessedImageUrl(url)
+        setFailure(null)
       } catch (error) {
-        console.error("SOT color transfer failed:", error)
-      } finally {
-        if (!processingAbortRef.current) {
-          setIsProcessing(false)
-        }
+        if (cancelled) return
+        console.error("Colour grading failed:", error)
+        setFailure({ sourceUrl: sourceImageUrl, lookId: selectedLook.id })
       }
-    },
-    [sourceImageUrl, cleanupProcessedUrl, getRefImageData]
-  )
-
-  // Select a reference look
-  const selectLook = useCallback(
-    (look: ReferenceLook) => {
-      setSelectedLook(look)
-      processImage(look, intensity)
-    },
-    [intensity, processImage]
-  )
-
-  // Update intensity with debouncing
-  const setIntensity = useCallback(
-    (value: number) => {
-      setIntensityState(value)
-
-      // Clear existing timer
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
-
-      // Debounce processing to avoid excessive work during drag
-      if (selectedLook) {
-        debounceTimerRef.current = setTimeout(() => {
-          processImage(selectedLook, value)
-        }, 200)
-      }
-    },
-    [selectedLook, processImage]
-  )
-
-  // Reset to initial state
-  const reset = useCallback(() => {
-    // Abort any in-progress processing
-    processingAbortRef.current = true
-    setIsProcessing(false)
-
-    // Clear debounce timer
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current)
-      debounceTimerRef.current = null
     }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [sourceImageUrl, selectedLook])
 
-    // Cleanup processed URL
-    cleanupProcessedUrl()
+  // While a new look is prepared, the previous grade of the same photo stays up
+  const current = result && result.sourceUrl === sourceImageUrl ? result : null
+  const isSettled = (x: { sourceUrl: string; lookId: string } | null) =>
+    x !== null && x.sourceUrl === sourceImageUrl && x.lookId === selectedLook?.id
+  const isProcessing =
+    sourceImageUrl !== null && selectedLook !== null && !isSettled(result) && !isSettled(failure)
 
-    // Clear canvas ref
-    processedCanvasRef.current = null
-
-    // Reset state
+  const reset = useCallback(() => {
+    photoRef.current = null
     setSelectedLook(null)
-    setIntensityState(75)
-    setProcessedImageUrl(null)
-  }, [cleanupProcessedUrl])
-
-  // Get the processed canvas for export
-  const getProcessedCanvas = useCallback(() => {
-    return processedCanvasRef.current
+    setIntensity(DEFAULT_INTENSITY)
+    setResult(null)
+    setFailure(null)
   }, [])
 
-  // Reset when source image changes
-  useEffect(() => {
-    if (!sourceImageUrl) {
-      reset()
+  const renderFullSize = useCallback(async () => {
+    if (!current || photoRef.current?.url !== current.sourceUrl) {
+      throw new Error("No graded image to export")
     }
-  }, [sourceImageUrl, reset])
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      cleanupProcessedUrl()
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
-    }
-  }, [cleanupProcessedUrl])
+    const img = await photoRef.current.img
+    return renderGrade(drawScaled(img, exportScale(img)), current.solved, intensity / 100)
+  }, [current, intensity])
 
   return {
     selectedLook,
     intensity,
-    processedImageUrl,
+    gradedCanvas: current?.canvas ?? null,
+    exportSize: current?.exportSize ?? null,
     isProcessing,
-    processingKey,
-    selectLook,
+    selectLook: setSelectedLook,
     setIntensity,
     reset,
-    getProcessedCanvas,
+    renderFullSize,
   }
 }

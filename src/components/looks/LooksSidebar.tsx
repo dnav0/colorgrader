@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from "react"
 import { cn } from "@/lib/utils"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { LooksGrid } from "./LooksGrid"
-import { CATEGORY_LABELS, type LookCategory, type ReferenceLook } from "@/data/reference-looks"
+import { CATEGORY_LABELS, REFERENCE_LOOKS, type LookCategory, type ReferenceLook } from "@/data/reference-looks"
 
 const CATEGORIES: LookCategory[] = ["warm", "cool", "vibrant", "muted"]
 
@@ -114,7 +114,7 @@ export function LooksSidebar({
       {/* Header */}
       <header className="glass-header px-4 py-3 flex items-center justify-between flex-shrink-0">
         <h2 className="text-sm font-medium text-foreground">Looks</h2>
-        <span className="text-xs text-muted-foreground">8 presets</span>
+        <span className="text-xs text-muted-foreground">{REFERENCE_LOOKS.length} presets</span>
       </header>
 
       {/* Tabs + Content */}

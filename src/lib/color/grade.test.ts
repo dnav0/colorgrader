@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest"
+import { SRGB_TO_LINEAR, linearToOklab } from "./oklab"
+import type { Pixels } from "./analysis"
+import { measureLook, solveGrade } from "./grade"
+import { buildBaseLayer, renderStrip } from "./render"
+
+type Rgb = [number, number, number]
+
+/** Deterministic noise in [-0.5, 0.5) */
+const noise = (n: number) => {
+  const v = Math.sin(n * 12.9898) * 43758.5453
+  return v - Math.floor(v) - 0.5
+}
+
+/** A picture made of coloured blocks, each with a light-to-dark ramp and grain */
+function picture(colours: Rgb[], { ev = 0, gains = [1, 1, 1] as Rgb } = {}): Pixels {
+  const block = 48
+  const width = block * colours.length
+  const height = 96
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const colour = colours[Math.floor(x / block)]
+      const shade = 0.55 + 0.6 * (y / height)
+      const i = (y * width + x) * 4
+      for (let c = 0; c < 3; c++) {
+        const linear =
+          Math.pow((colour[c] * shade + noise(i + c) * 6) / 255, 2.2) * 2 ** ev * gains[c]
+        data[i + c] = 255 * Math.pow(Math.max(0, linear), 1 / 2.2)
+      }
+      data[i + 3] = 255
+    }
+  }
+  return { data, width, height }
+}
+
+const SKIN: Rgb[] = [
+  [236, 196, 172],
+  [198, 142, 112],
+  [128, 84, 62],
+]
+const GREY: Rgb = [140, 140, 140]
+const SCENE: Rgb[] = [GREY, SKIN[1], [70, 110, 60], [90, 130, 190], [225, 225, 225], [35, 35, 35]]
+
+const TEAL_LOOK = measureLook(picture([[30, 110, 120], [60, 150, 160], [200, 225, 225], [15, 45, 50]]))
+const WARM_LOOK = measureLook(picture([[190, 130, 60], [230, 180, 100], [120, 75, 35], [60, 140, 160]]))
+const NIGHT_LOOK = measureLook(picture([[10, 20, 30], [20, 35, 50], [5, 10, 15], [60, 80, 90]]))
+
+function grade(photo: Pixels, look: typeof TEAL_LOOK, intensity = 1) {
+  const solved = solveGrade(photo, look)
+  return { solved, data: renderStrip(photo, solved, buildBaseLayer(photo, solved), intensity) }
+}
+
+/** Mean OKLab colour of one block */
+function blockColour(image: { data: Uint8ClampedArray; width: number; height: number }, block: number) {
+  const lab = new Float64Array(3)
+  const sum = [0, 0, 0]
+  let n = 0
+  for (let y = 30; y < image.height - 30; y++) {
+    for (let x = block * 48 + 12; x < block * 48 + 36; x++) {
+      const i = (y * image.width + x) * 4
+      linearToOklab(
+        SRGB_TO_LINEAR[image.data[i]],
+        SRGB_TO_LINEAR[image.data[i + 1]],
+        SRGB_TO_LINEAR[image.data[i + 2]],
+        lab
+      )
+      for (let c = 0; c < 3; c++) sum[c] += lab[c]
+      n++
+    }
+  }
+  const [L, a, b] = sum.map((s) => s / n)
+  return { L, a, b, hue: (Math.atan2(b, a) * 180) / Math.PI, chroma: Math.hypot(a, b) }
+}
+
+const difference = (p: Uint8ClampedArray, q: Uint8ClampedArray) => {
+  let sum = 0
+  for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i])
+  return sum / ((p.length * 3) / 4)
+}
+
+describe("colour grade", () => {
+  it("gives the same result every time", () => {
+    const photo = picture(SCENE)
+    expect(grade(photo, TEAL_LOOK).data).toEqual(grade(photo, TEAL_LOOK).data)
+  })
+
+  it("leaves the photo alone at zero intensity", () => {
+    const photo = picture(SCENE)
+    expect(difference(grade(photo, TEAL_LOOK, 0).data, photo.data)).toBeLessThan(0.5)
+  })
+
+  it("carries the look's tint into neutral areas", () => {
+    const photo = picture(SCENE)
+    const teal = blockColour({ ...photo, data: grade(photo, TEAL_LOOK).data }, 0)
+    const warm = blockColour({ ...photo, data: grade(photo, WARM_LOOK).data }, 0)
+    expect(teal.a).toBeLessThan(-0.01)
+    expect(warm.b).toBeGreaterThan(0.01)
+  })
+
+  it.each([0, 1, 2])("keeps skin tone %i looking like skin under any look", (tone) => {
+    const photo = picture([SKIN[tone], GREY, [225, 225, 225], [35, 35, 35]])
+    for (const look of [TEAL_LOOK, WARM_LOOK, NIGHT_LOOK]) {
+      const skin = blockColour({ ...photo, data: grade(photo, look).data }, 0)
+      expect(skin.hue).toBeGreaterThan(25)
+      expect(skin.hue).toBeLessThan(85)
+      expect(skin.chroma).toBeGreaterThan(0.02)
+    }
+  })
+
+  it("evens out differences in exposure and white balance", () => {
+    const normal = picture(SCENE)
+    const target = grade(normal, WARM_LOOK).data
+    const variants = {
+      underexposed: picture(SCENE, { ev: -1.5 }),
+      tungsten: picture(SCENE, { gains: [1.25, 0.97, 0.6] }),
+    }
+    for (const [name, photo] of Object.entries(variants)) {
+      const before = difference(photo.data, normal.data)
+      const after = difference(grade(photo, WARM_LOOK).data, target)
+      expect(after, name).toBeLessThan(before * 0.75)
+    }
+  })
+
+  it("does not turn a bright photo dark because the reference was shot at night", () => {
+    const photo = picture(SCENE)
+    const before = blockColour(photo, 0).L
+    const after = blockColour({ ...photo, data: grade(photo, NIGHT_LOOK).data }, 0).L
+    expect(before - after).toBeLessThan(0.12)
+  })
+
+  it("keeps black black, white white, and tones in order", () => {
+    for (const look of [TEAL_LOOK, WARM_LOOK, NIGHT_LOOK]) {
+      const { curve } = solveGrade(picture(SCENE), look)
+      expect(curve[0]).toBeLessThan(0.06)
+      expect(curve[curve.length - 1]).toBeGreaterThan(0.94)
+      for (let i = 1; i < curve.length; i++) {
+        expect(curve[i]).toBeGreaterThanOrEqual(curve[i - 1])
+      }
+    }
+  })
+
+  it("renders strips that join up without seams", () => {
+    const photo = picture(SCENE)
+    const { solved, data } = grade(photo, WARM_LOOK)
+    const base = buildBaseLayer(photo, solved)
+    const cut = 37
+    const at = cut * photo.width * 4
+    const strip = (from: number, to: number, height: number) => ({
+      data: photo.data.slice(from, to),
+      width: photo.width,
+      height,
+    })
+    const top = renderStrip(strip(0, at, cut), solved, base, 1, 0, photo.height)
+    const bottom = renderStrip(
+      strip(at, photo.data.length, photo.height - cut),
+      solved,
+      base,
+      1,
+      cut,
+      photo.height
+    )
+    expect(top).toEqual(data.slice(0, at))
+    expect(bottom).toEqual(data.slice(at))
+  })
+
+  it("copes with tiny, flat and black images", () => {
+    const flat = (width: number, height: number, value: number): Pixels => ({
+      data: new Uint8ClampedArray(width * height * 4).fill(value),
+      width,
+      height,
+    })
+    for (const photo of [flat(1, 1, 128), flat(3, 200, 0), flat(64, 64, 255)]) {
+      const { data } = grade(photo, TEAL_LOOK)
+      expect(data.length).toBe(photo.data.length)
+    }
+    const black = flat(64, 64, 0)
+    for (let i = 3; i < black.data.length; i += 4) black.data[i] = 255
+    expect(Math.max(...grade(black, WARM_LOOK).data.filter((_, i) => i % 4 !== 3))).toBeLessThan(16)
+  })
+})

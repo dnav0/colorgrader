@@ -8,32 +8,43 @@ Match any photo to a look you like, in seconds. Drop in a photo, pick a referenc
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646cff?logo=vite&logoColor=white)
 
-The colour match runs entirely client-side. Images are processed in a Web Worker so the UI never blocks, and the transfer works in OKLab (a perceptually-uniform colour space) using mean/standard-deviation matching, so grades land naturally instead of clipping.
+Everything runs in the browser, on a small pool of Web Workers. Photos never leave the device.
 
 ## How it works
 
+Copying a reference photo's colours directly makes the result depend on what is *in* that photo: a teal sky turns faces teal. colorgrader works like a colourist instead, and carries over only the grade.
+
 ```mermaid
 flowchart LR
-  U[Upload photo] --> P[Decode to pixels]
-  R[Pick reference look] --> T
-  P --> T[Colour transfer in OKLab<br/>mean/σ matching · Web Worker]
-  T --> I[Intensity blend]
-  I --> V[Live preview] --> E[Export]
+  U[Your photo] --> N[Balance<br/>exposure + white balance]
+  R[Reference look] --> M[Measure the grade<br/>tone, split-toning, hue families]
+  N --> S[Solve]
+  M --> S
+  S --> C[Tone curve + colour table]
+  C --> V[Live preview] --> E[Full-size export]
 ```
+
+1. **Balance the photo.** Exposure and colour cast are estimated and partly corrected, so one look behaves the same on a dim gym shot and a bright beach.
+2. **Measure the look.** Contrast, black and white levels, the tint of neutral areas from shadows to highlights, saturation, and how each family of colours is rendered.
+3. **Solve and protect.** The two are combined in OKLab into a smooth tone curve and a 33³ colour table. Skin keeps its hue, whites and blacks stay clean, and saturated colours roll off instead of clipping.
+4. **Render.** Tone is applied to an edge-aware base layer so texture survives, shadow colour noise is reduced, and the output is dithered to avoid banding.
+
+The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies.
 
 ## Features
 
 - Drag-and-drop upload with instant preview
 - Curated reference looks (responsive grid, sidebar, and mobile gallery)
-- Intensity slider to blend between the original and the full grade
-- Web-worker processing, so the UI stays responsive on large images
-- One-click export of the graded image
+- Instant intensity slider, from the original to the full grade
+- Adapts to the photo: underexposed, backlit, tungsten-lit and high-key shots
+- Full-resolution export that matches the preview
 
 ## Run it locally
 
 ```bash
 npm install
 npm run dev
+npm test
 ```
 
 ## Project layout
@@ -42,10 +53,11 @@ npm run dev
 src/
   components/   DropZone, ImagePreview, LooksGallery, IntensitySlider, ExportPanel
   hooks/        useColorTransfer, useImageUpload
-  color/        oklab.ts, stats.ts, transfer.ts, worker.ts
-  looks/        reference-looks.ts, presets.ts
+  data/         reference-looks.ts
+  lib/color/    analysis.ts, grade.ts, render.ts, oklab.ts, worker.ts
+  lib/export/   crop presets and download
 ```
 
 ## Stack
 
-React · TypeScript · Vite · Web Workers · culori · OKLab colour transfer.
+React · TypeScript · Vite · Web Workers · OKLab.
