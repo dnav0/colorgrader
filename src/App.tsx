@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { Shell } from "@/components/layout/Shell"
 import { Button } from "@/components/ui/button"
 import { DropZone } from "@/components/upload/DropZone"
@@ -11,6 +11,9 @@ import { useImageUpload } from "@/hooks/useImageUpload"
 import { useColorTransfer } from "@/hooks/useColorTransfer"
 import { cn } from "@/lib/utils"
 import { Download, ImagePlus } from "lucide-react"
+
+/** Video support is a separate download, so photos stay quick to open */
+const VideoWorkspace = lazy(() => import("@/components/video/VideoWorkspace"))
 
 function App() {
   const { image, imageUrl, isLoading, error, uploadImage, clearImage } = useImageUpload()
@@ -25,6 +28,9 @@ function App() {
     reset: resetColorTransfer,
     renderFullSize,
   } = useColorTransfer(imageUrl)
+
+  const [video, setVideo] = useState<{ file: File; url: string } | null>(null)
+  const hasMedia = !!imageUrl || !!video
 
   // Export panel visibility state
   const [showExportPanel, setShowExportPanel] = useState(false)
@@ -44,9 +50,16 @@ function App() {
 
   // Handle clear - reset both upload and color transfer state
   const handleClear = () => {
+    if (video) URL.revokeObjectURL(video.url)
+    setVideo(null)
     resetColorTransfer()
     clearImage()
     setShowExportPanel(false)
+  }
+
+  const handleFile = (file: File) => {
+    if (file.type.startsWith("video/")) setVideo({ file, url: URL.createObjectURL(file) })
+    else uploadImage(file)
   }
 
   // Handle look selection
@@ -65,17 +78,17 @@ function App() {
         />
       }
       actions={
-        imageUrl && (
+        hasMedia && (
           <>
             <Button
               variant="outline"
               size="default"
               onClick={handleClear}
-              title="Select a new image"
+              title="Choose another photo or video"
               className="gap-2"
             >
               <ImagePlus className="w-4 h-4" />
-              <span className="hidden sm:inline">New Image</span>
+              <span className="hidden sm:inline">New</span>
             </Button>
             {gradedCanvas && (
               <div className="relative">
@@ -125,9 +138,20 @@ function App() {
       <div className="w-full max-w-4xl flex flex-col items-center gap-6">
         {/* Transition container for smooth swap between DropZone and ImagePreview */}
         <div className="w-full transition-opacity duration-300">
-          {!imageUrl ? (
+          {video ? (
+            <Suspense fallback={<div className="w-full aspect-[4/3] rounded-xl bg-secondary/30 animate-pulse" />}>
+              <VideoWorkspace
+                key={video.url}
+                file={video.file}
+                url={video.url}
+                look={selectedLook}
+                intensity={intensity}
+                onIntensityChange={setIntensity}
+              />
+            </Suspense>
+          ) : !imageUrl ? (
             <DropZone
-              onFileSelect={uploadImage}
+              onFileSelect={handleFile}
               isLoading={isLoading}
               error={error}
             />

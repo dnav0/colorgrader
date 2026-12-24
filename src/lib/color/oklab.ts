@@ -65,11 +65,11 @@ export function oklabToLinear(
 // Gamut boundary
 // ----------------------------------------------------------------------------
 
-const GAMUT_L = 64
-const GAMUT_H = 180
+export const GAMUT_L = 64
+export const GAMUT_H = 180
 
 /** Largest in-gamut sRGB chroma for each (lightness, hue) cell */
-const MAX_CHROMA = new Float32Array((GAMUT_L + 1) * GAMUT_H)
+export const MAX_CHROMA = new Float32Array((GAMUT_L + 1) * GAMUT_H)
 /** Smallest boundary chroma at each lightness: below this, every hue is safe */
 const SAFE_CHROMA = new Float32Array(GAMUT_L + 1)
 {
@@ -100,7 +100,7 @@ const SAFE_CHROMA = new Float32Array(GAMUT_L + 1)
 }
 
 /** Fraction of the available chroma that passes through untouched */
-const KNEE = 0.82
+export const KNEE = 0.82
 
 /**
  * Hue- and lightness-preserving gamut compression.

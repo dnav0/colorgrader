@@ -202,7 +202,7 @@ export function IntensitySlider({
         {/* Percentage on the right */}
         <span
           className={cn(
-            "text-sm sm:text-base tabular-nums whitespace-nowrap min-w-[3ch]",
+            "text-sm sm:text-base tabular-nums whitespace-nowrap shrink-0 min-w-[4ch] text-right",
             disabled ? "text-muted-foreground/50" : "text-muted-foreground"
           )}
         >

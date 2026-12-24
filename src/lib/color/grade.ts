@@ -491,3 +491,26 @@ export function solveGrade(photo: Pixels, look: Profile): Grade {
     depth: look.design?.depth ?? 0,
   }
 }
+
+/**
+ * One grade for a whole clip, from grades solved on several of its frames.
+ *
+ * Using a single grade means the colour cannot flicker, and averaging keeps one
+ * unusual frame from deciding how everything looks.
+ */
+export function averageGrades(grades: Grade[]): Grade {
+  const n = grades.length
+  if (n === 0) throw new Error("No grades to average")
+  const mean = (pick: (g: Grade) => number) => grades.reduce((sum, g) => sum + pick(g), 0) / n
+  const meanArray = (pick: (g: Grade) => Float32Array) =>
+    pick(grades[0]).map((_, i) => mean((g) => pick(g)[i]))
+  return {
+    gains: [mean((g) => g.gains[0]), mean((g) => g.gains[1]), mean((g) => g.gains[2])],
+    curve: meanArray((g) => g.curve),
+    detail: meanArray((g) => g.detail),
+    lut: meanArray((g) => g.lut),
+    vignette: mean((g) => g.vignette),
+    glow: mean((g) => g.glow),
+    depth: mean((g) => g.depth),
+  }
+}

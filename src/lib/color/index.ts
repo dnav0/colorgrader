@@ -26,6 +26,7 @@ const STRIP_PIXELS = 1_000_000
 const pool: Worker[] = []
 const jobs = new Map<number, Job>()
 let nextId = 0
+let nextLane = 0
 
 function getWorker(index: number): Worker {
   if (!pool[index]) {
@@ -79,7 +80,7 @@ export function measureLook(reference: ImageData): Promise<Profile> {
 
 /** Work out how to give `photo` the character of `look`. */
 export function solveGrade(photo: ImageData, look: Profile): Promise<SolvedGrade> {
-  return post(0, { type: "solve", photo: toPixels(photo), look }) as Promise<SolvedGrade>
+  return post(nextLane++ % POOL_SIZE, { type: "solve", photo: toPixels(photo), look }) as Promise<SolvedGrade>
 }
 
 /**

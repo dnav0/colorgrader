@@ -16,9 +16,10 @@ import {
   oklabToLinear,
 } from "./oklab"
 
-const BASE_SIZE = 384
+/** Longest side of the base layer */
+export const BASE_SIZE = 384
 /** Guided-filter edge threshold (variance of lightness) */
-const BASE_EPS = 0.006
+export const BASE_EPS = 0.006
 
 /**
  * Values stored per base-layer cell: gain and offset for lightness, a and b, and
@@ -34,6 +35,8 @@ export interface BaseLayer {
   cells: Float32Array
   /** Bloom to add, linear RGB per cell; null when the look has none */
   glow: Float32Array | null
+  /** Strength of that bloom after judging whether the picture has real lamps */
+  glowAmount: number
   width: number
   height: number
 }
@@ -100,7 +103,7 @@ export function buildBaseLayer(image: Pixels, grade: Grade): BaseLayer {
   let around = boxBlur(mean, width, height, wide)
   around = boxBlur(around, width, height, wide)
   for (let i = 0; i < n; i++) cells[i * CELL + 6] = around[i]
-  return { cells, glow: buildGlow(proxy.rgb, lab, width, height, grade), width, height }
+  return { cells, ...buildGlow(proxy.rgb, width, height, grade), width, height }
 }
 
 /**
@@ -110,24 +113,32 @@ export function buildBaseLayer(image: Pixels, grade: Grade): BaseLayer {
  */
 function buildGlow(
   rgb: Float32Array,
-  lab: Float32Array,
   width: number,
   height: number,
   grade: Grade
-): Float32Array | null {
-  if (grade.glow <= 0) return null
-  const n = width * height
-  const size = Math.max(width, height)
-  const blur = (src: Float32Array, r: number) => {
+): { glow: Float32Array | null; glowAmount: number } {
+  if (grade.glow <= 0) return { glow: null, glowAmount: 0 }
+  // Bloom is so soft that half the size is plenty
+  const w = Math.max(1, width >> 1)
+  const h = Math.max(1, height >> 1)
+  const n = w * h
+  const size = Math.max(w, h)
+  const blur = (src: Float32Array, f: number) => {
+    const r = Math.max(1, Math.round(size * f))
     let out = src
-    for (let pass = 0; pass < 3; pass++) out = boxBlur(out, width, height, r)
+    for (let pass = 0; pass < 3; pass++) out = boxBlur(out, w, h, r)
     return out
   }
+  const colour = [0, 1, 2].map((c) => resize(rgb, 3, c, width, height, w, h))
   const lightness = new Float32Array(n)
-  for (let i = 0; i < n; i++) lightness[i] = lab[i * 3]
-  const around = blur(lightness, Math.max(2, Math.round(size * 0.04)))
-
-  const surroundings = blur(lightness, Math.max(3, Math.round(size * 0.09)))
+  const lab = new Float32Array(3)
+  const [gr, gg, gb] = grade.gains
+  for (let i = 0; i < n; i++) {
+    linearToOklab(colour[0][i] * gr, colour[1][i] * gg, colour[2][i] * gb, lab)
+    lightness[i] = lab[0]
+  }
+  const around = blur(lightness, 0.04)
+  const surroundings = blur(lightness, 0.09)
   const isLight = lightness.map(
     (L, i) =>
       smoothstep(0.78, 0.95, L) *
@@ -137,22 +148,51 @@ function buildGlow(
   )
   // Real lamps are few. Many scattered bright spots are sunlit leaves or water,
   // where bloom would only look like haze.
-  const share = isLight.reduce((sum, w) => sum + w, 0) / n
+  const share = isLight.reduce((sum, light) => sum + light, 0) / n
   const amount = grade.glow * (1 - smoothstep(0.008, 0.035, share))
-  if (amount <= 0) return null
+  if (amount <= 0) return { glow: null, glowAmount: 0 }
 
-  const glow = new Float32Array(n * 3)
+  const glow = new Float32Array(width * height * 3)
   const rim = [1, 0.62, 0.42]
   for (let c = 0; c < 3; c++) {
-    const source = new Float32Array(n)
-    for (let i = 0; i < n; i++) source[i] = rgb[i * 3 + c] * isLight[i]
-    const near = blur(source, Math.max(1, Math.round(size * 0.006)))
-    const far = blur(source, Math.max(2, Math.round(size * 0.03)))
-    for (let i = 0; i < n; i++) {
-      glow[i * 3 + c] = amount * (0.4 * near[i] * rim[c] + 0.9 * far[i])
+    const source = colour[c].map((v, i) => v * isLight[i])
+    const near = blur(source, 0.006)
+    const far = blur(source, 0.03)
+    const mixed = near.map((v, i) => amount * (0.4 * v * rim[c] + 0.9 * far[i]))
+    const full = resize(mixed, 1, 0, w, h, width, height)
+    for (let i = 0; i < full.length; i++) glow[i * 3 + c] = full[i]
+  }
+  return { glow, glowAmount: amount }
+}
+
+/** Bilinear resize of one channel of an interleaved image */
+function resize(
+  src: Float32Array,
+  channels: number,
+  channel: number,
+  width: number,
+  height: number,
+  w: number,
+  h: number
+): Float32Array {
+  const out = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    const sy = clamp(((y + 0.5) * height) / h - 0.5, 0, height - 1)
+    const y0 = sy | 0
+    const y1 = Math.min(height - 1, y0 + 1)
+    const fy = sy - y0
+    for (let x = 0; x < w; x++) {
+      const sx = clamp(((x + 0.5) * width) / w - 0.5, 0, width - 1)
+      const x0 = sx | 0
+      const x1 = Math.min(width - 1, x0 + 1)
+      const fx = sx - x0
+      const at = (yy: number, xx: number) => src[(yy * width + xx) * channels + channel]
+      out[y * w + x] =
+        (at(y0, x0) * (1 - fx) + at(y0, x1) * fx) * (1 - fy) +
+        (at(y1, x0) * (1 - fx) + at(y1, x1) * fx) * fy
     }
   }
-  return glow
+  return out
 }
 
 /** Fixed per-position noise in [0, 1) used to break up banding when rounding */

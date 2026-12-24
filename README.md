@@ -32,6 +32,10 @@ flowchart LR
 
 The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies. Looks can also be designed by hand instead of measured from a photo: see `design.ts` and `src/data/cinematic-looks.ts`.
 
+### Video
+
+A clip gets one grade, averaged from a few of its frames, so the colour cannot flicker. `src/lib/video/gpu.ts` is the photo renderer rewritten as WebGL2 shaders and runs on every frame; the two have to stay in step. Decoding and encoding use the device's own hardware through WebCodecs, with [Mediabunny](https://mediabunny.dev) reading and writing the files. Exports are H.264 at up to 1080p, in standard-range BT.709.
+
 ## Features
 
 - Drag-and-drop upload with instant preview
@@ -40,6 +44,7 @@ The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, 
 - Instant intensity slider, from the original to the full grade
 - Adapts to the photo: underexposed, backlit, tungsten-lit and high-key shots
 - Full-resolution export that matches the preview
+- Video: live graded preview, then an MP4 with its original sound, ready to share to Edits or Instagram
 
 ## Run it locally
 
@@ -58,8 +63,9 @@ src/
   data/         reference-looks.ts, cinematic-looks.ts
   lib/color/    analysis.ts, grade.ts, render.ts, oklab.ts, worker.ts
   lib/export/   crop presets and download
+  lib/video/    gpu.ts (shaders), worker.ts (read, grade, write)
 ```
 
 ## Stack
 
-React · TypeScript · Vite · Web Workers · OKLab.
+React · TypeScript · Vite · Web Workers · WebGL2 · WebCodecs · OKLab.

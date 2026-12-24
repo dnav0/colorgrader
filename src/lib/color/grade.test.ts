@@ -3,7 +3,7 @@ import { SRGB_TO_LINEAR, linearToOklab } from "./oklab"
 import type { Pixels } from "./analysis"
 import { CINEMATIC_LOOKS } from "../../data/cinematic-looks"
 import { designLook } from "./design"
-import { measureLook, solveGrade } from "./grade"
+import { averageGrades, measureLook, solveGrade } from "./grade"
 import { buildBaseLayer, renderStrip } from "./render"
 
 type Rgb = [number, number, number]
@@ -264,6 +264,20 @@ describe("colour grade", () => {
     })
     for (let x = 16; x < width; x++) {
       expect(Math.hypot(row[x][0] - row[x - 16][0], row[x][1] - row[x - 16][1])).toBeLessThan(0.02)
+    }
+  })
+
+  it("averages the grades of a clip's frames into one valid grade", () => {
+    const frames = [picture(SCENE), picture(SCENE, { ev: -1 }), picture(SCENE, { ev: 0.5 })]
+    const grades = frames.map((f) => solveGrade(f, WARM_LOOK))
+    const clip = averageGrades(grades)
+    expect(averageGrades([grades[0]])).toEqual(grades[0])
+    const mid = clip.curve.length >> 1
+    const values = grades.map((g) => g.curve[mid])
+    expect(clip.curve[mid]).toBeGreaterThan(Math.min(...values))
+    expect(clip.curve[mid]).toBeLessThan(Math.max(...values))
+    for (let i = 1; i < clip.curve.length; i++) {
+      expect(clip.curve[i]).toBeGreaterThanOrEqual(clip.curve[i - 1])
     }
   })
 

@@ -1,8 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from "react"
-import { designLook, measureLook, renderGrade, solveGrade, warmUp } from "@/lib/color"
-import type { Profile, SolvedGrade } from "@/lib/color"
+import { renderGrade, solveGrade, warmUp } from "@/lib/color"
+import type { SolvedGrade } from "@/lib/color"
+import { getLookProfile } from "@/lib/look-profile"
 import type { ReferenceLook } from "@/data/reference-looks"
-import { loadReferenceImageData } from "@/data/reference-looks"
 
 /** Longest side of the on-screen preview */
 const PREVIEW_SIZE = 1600
@@ -44,21 +44,6 @@ interface UseColorTransferReturn {
   reset: () => void
   /** Render the graded photo at full resolution */
   renderFullSize: () => Promise<HTMLCanvasElement>
-}
-
-const lookProfiles = new Map<string, Promise<Profile>>()
-
-/** Each look is measured once per session */
-function getLookProfile(look: ReferenceLook): Promise<Profile> {
-  let profile = lookProfiles.get(look.id)
-  if (!profile) {
-    profile = look.design
-      ? Promise.resolve(designLook(look.design))
-      : loadReferenceImageData(look).then(measureLook)
-    profile.catch(() => lookProfiles.delete(look.id))
-    lookProfiles.set(look.id, profile)
-  }
-  return profile
 }
 
 function drawScaled(img: HTMLImageElement, scale: number): HTMLCanvasElement {

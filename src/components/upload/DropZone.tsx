@@ -85,9 +85,9 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
 
   // Status text for screen reader announcements
   const statusText = isLoading
-    ? "Processing image..."
+    ? "Processing..."
     : isDragging
-    ? "Release to upload image"
+    ? "Release to upload"
     : isErrorState
     ? error
     : null
@@ -96,7 +96,7 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
     <div
       role="button"
       tabIndex={0}
-      aria-label="Upload image, drag and drop or click to browse"
+      aria-label="Upload a photo or video, drag and drop or click to browse"
       aria-describedby={isErrorState ? errorId : undefined}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -132,7 +132,7 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png"
+        accept="image/jpeg,image/png,video/*"
         onChange={handleInputChange}
         className="hidden"
       />
@@ -167,7 +167,7 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
           <p className="text-accent text-base sm:text-lg font-medium">Release to upload</p>
         ) : (
           <>
-            <p className="text-muted-foreground text-base sm:text-lg">Drop your photo here</p>
+            <p className="text-muted-foreground text-base sm:text-lg">Drop your photo or video here</p>
             <p className="text-muted-foreground/60 text-xs sm:text-sm mt-1">or click to browse</p>
           </>
         )}
@@ -175,7 +175,7 @@ export function DropZone({ onFileSelect, isLoading, error, className }: DropZone
 
       {/* Subtle format hint - responsive text */}
       {!isLoading && !isErrorState && !isDragging && (
-        <p className="text-muted-foreground/40 text-[10px] sm:text-xs">JPG or PNG, up to 50MB</p>
+        <p className="text-muted-foreground/40 text-[10px] sm:text-xs">JPG or PNG up to 50MB, or a video clip</p>
       )}
     </div>
   )
