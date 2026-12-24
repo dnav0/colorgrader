@@ -160,6 +160,15 @@ export interface HueSector {
   lightness: number
 }
 
+/** Average rendering of skin-like colours */
+export interface SkinTone {
+  /** Share of the image (0-1) */
+  mass: number
+  /** Chroma relative to lightness, which exposure does not change */
+  saturation: number
+  lightness: number
+}
+
 export interface Profile {
   /** Lightness at each of QUANTILES */
   tone: Float32Array
@@ -168,6 +177,9 @@ export interface Profile {
   /** Average saturation measured around the tint */
   chroma: number
   sectors: HueSector[]
+  skin: SkinTone
+  /** How much darker the edges of the frame are than its centre (0-1) */
+  falloff: number
 }
 
 /** Lightness quantiles of an OKLab image, optionally weighted per pixel. */
@@ -256,8 +268,80 @@ function measureTint(lab: Float32Array, black: number, white: number): Float32Ar
   return tint
 }
 
+/**
+ * How much a colour looks like human skin (any tone), 0-1.
+ *
+ * Works on saturation (chroma over lightness) so the answer is the same for a
+ * face in the light, in shadow, or in a photo that has been darkened.
+ */
+export function skinWeight(L: number, a: number, b: number): number {
+  if (L < 0.05) return 0
+  const s = Math.hypot(a, b) / L
+  if (s < 0.013) return 0
+  const h = (Math.atan2(b, a) * 180) / Math.PI
+  // Flushed skin (nose, cheeks, lips) reaches into pink, but only at modest
+  // saturation; anything stronger there is clothing or neon
+  const limit = 0.17 + 0.08 * smoothstep(0, 40, h)
+  return (
+    smoothstep(-24, 6, h) *
+    (1 - smoothstep(72, 92, h)) *
+    smoothstep(0.013, 0.055, s) *
+    (1 - smoothstep(limit, limit + 0.08, s)) *
+    smoothstep(0.05, 0.18, L)
+  )
+}
+
+function measureSkin(lab: Float32Array): SkinTone {
+  let mass = 1e-6
+  let saturation = 0
+  let lightness = 0
+  for (let i = 0; i < lab.length; i += 3) {
+    const w = skinWeight(lab[i], lab[i + 1], lab[i + 2])
+    // Weakly coloured pixels are more likely a tinted wall than a person
+    if (w < 0.5) continue
+    const s = Math.hypot(lab[i + 1], lab[i + 2]) / lab[i]
+    const v = w * smoothstep(0.06, 0.12, s)
+    mass += v
+    saturation += v * s
+    lightness += v * lab[i]
+  }
+  return {
+    mass: mass / (lab.length / 3),
+    saturation: saturation / mass,
+    lightness: lightness / mass,
+  }
+}
+
+/** Distance from the centre of the frame: 0 in the middle, 1 in the corners */
+export function frameRadius(x: number, y: number, width: number, height: number): number {
+  const dx = ((x + 0.5) / width) * 2 - 1
+  const dy = ((y + 0.5) / height) * 2 - 1
+  return Math.sqrt((dx * dx + dy * dy) / 2)
+}
+
+function measureFalloff(lab: Float32Array, width: number, height: number): number {
+  let centre = 0
+  let centreN = 1e-6
+  let edge = 0
+  let edgeN = 1e-6
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const r = frameRadius(x, y, width, height)
+      const L = lab[(y * width + x) * 3]
+      if (r < 0.45) {
+        centre += L
+        centreN++
+      } else if (r > 0.7) {
+        edge += L
+        edgeN++
+      }
+    }
+  }
+  return clamp(1 - edge / edgeN / Math.max(0.02, centre / centreN), 0, 1)
+}
+
 /** Measure the tonal and colour character of an OKLab image. */
-export function measureProfile(lab: Float32Array): Profile {
+export function measureProfile(lab: Float32Array, width: number, height: number): Profile {
   const tone = lightnessQuantiles(lab)
   const black = tone[1]
   const white = tone[tone.length - 2]
@@ -307,5 +391,12 @@ export function measureProfile(lab: Float32Array): Profile {
     if (hue < -Math.PI) hue += 2 * Math.PI
     sectors.push({ mass: m / n, hue, chroma: sumC[k] / m, lightness: sumL[k] / m })
   }
-  return { tone, tint, chroma: chroma / n, sectors }
+  return {
+    tone,
+    tint,
+    chroma: chroma / n,
+    sectors,
+    skin: measureSkin(lab),
+    falloff: measureFalloff(lab, width, height),
+  }
 }

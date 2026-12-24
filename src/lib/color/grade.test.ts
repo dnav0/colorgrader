@@ -104,7 +104,8 @@ describe("colour grade", () => {
       const skin = blockColour({ ...photo, data: grade(photo, look).data }, 0)
       expect(skin.hue).toBeGreaterThan(25)
       expect(skin.hue).toBeLessThan(85)
-      expect(skin.chroma).toBeGreaterThan(0.02)
+      // Relative to lightness, since a dark look darkens skin as well
+      expect(skin.chroma / skin.L).toBeGreaterThan(0.03)
     }
   })
 
@@ -122,11 +123,40 @@ describe("colour grade", () => {
     }
   })
 
-  it("does not turn a bright photo dark because the reference was shot at night", () => {
+  it("does not copy the reference's scene brightness for ordinary looks", () => {
     const photo = picture(SCENE)
     const before = blockColour(photo, 0).L
-    const after = blockColour({ ...photo, data: grade(photo, NIGHT_LOOK).data }, 0).L
-    expect(before - after).toBeLessThan(0.12)
+    const dusk = measureLook(picture([[90, 80, 70], [110, 100, 90], [60, 50, 45], [150, 140, 130]]))
+    const after = blockColour({ ...photo, data: grade(photo, dusk).data }, 0).L
+    expect(Math.abs(before - after)).toBeLessThan(0.12)
+  })
+
+  describe("with a deliberately dark look", () => {
+    const RED: Rgb = [200, 30, 40]
+    const LAMP: Rgb = [400, 400, 400] // bright enough to clip, as lights in a photo do
+    const GYM: Rgb[] = [GREY, SKIN[1], RED, LAMP, [60, 60, 62], [90, 90, 92]]
+    const MOODY_GYM = measureLook(
+      picture([[14, 13, 14], [22, 20, 21], [30, 28, 29], [92, 52, 36], [8, 8, 8], [18, 17, 18]])
+    )
+    const photo = picture(GYM)
+    const { data } = grade(photo, MOODY_GYM)
+    const block = (i: number) => blockColour({ ...photo, data }, i)
+
+    it("brings the room down but keeps lights bright", () => {
+      expect(block(0).L).toBeLessThan(blockColour(photo, 0).L * 0.65)
+      expect(block(3).L).toBeGreaterThan(0.9)
+    })
+
+    it("keeps the person brighter than equally lit surroundings, with warm skin", () => {
+      const before = blockColour(photo, 1).L / blockColour(photo, 0).L
+      expect(block(1).L / block(0).L).toBeGreaterThan(before)
+      expect(block(1).chroma / block(1).L).toBeGreaterThan(0.1)
+    })
+
+    it("keeps red accents red", () => {
+      expect(Math.abs(block(2).hue - blockColour(photo, 2).hue)).toBeLessThan(12)
+      expect(block(2).chroma / block(2).L).toBeGreaterThan(0.25)
+    })
   })
 
   it("keeps black black, white white, and tones in order", () => {

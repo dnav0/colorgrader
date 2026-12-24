@@ -26,8 +26,9 @@ flowchart LR
 
 1. **Balance the photo.** Exposure and colour cast are estimated and partly corrected, so one look behaves the same on a dim gym shot and a bright beach.
 2. **Measure the look.** Contrast, black and white levels, the tint of neutral areas from shadows to highlights, saturation, and how each family of colours is rendered.
-3. **Solve and protect.** The two are combined in OKLab into a smooth tone curve and a 33³ colour table. Skin keeps its hue, whites and blacks stay clean, and saturated colours roll off instead of clipping.
-4. **Render.** Tone is applied to an edge-aware base layer so texture survives, shadow colour noise is reduced, and the output is dithered to avoid banding.
+3. **Respect the mood.** For most looks the reference's brightness is just its scene and is ignored. When most of the frame is in deep shadow, the darkness *is* the look: the room comes down, lights stay lit, and people stay brighter and warmer than what is around them.
+4. **Solve and protect.** The two are combined in OKLab into a smooth tone curve and a 33³ colour table. Skin keeps its hue, whites and blacks stay clean, and saturated colours roll off instead of clipping.
+5. **Render.** Tone is applied to an edge-aware base layer so texture survives, shadow colour noise is reduced, and the output is dithered to avoid banding.
 
 The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies.
 

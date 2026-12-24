@@ -17,6 +17,7 @@ import {
   measureProfile,
   proxyToOklab,
   sampleTint,
+  skinWeight,
   smoothstep,
 } from "./analysis"
 import type { Gains, Pixels, Profile } from "./analysis"
@@ -29,6 +30,19 @@ export const LUT_SIZE = 33
 /** The colour table covers a and b in [-LUT_AB, LUT_AB] */
 export const LUT_AB = 0.36
 
+/**
+ * Table position (0-1) of an a or b value. Spacing is quadratic, so points are
+ * dense around neutral, where skin and other muted colours of dark photos sit.
+ */
+export const lutPosition = (v: number) =>
+  0.5 + 0.5 * Math.sign(v) * Math.sqrt(Math.min(1, Math.abs(v) / LUT_AB))
+
+/** Inverse of lutPosition for grid point `i` */
+const lutValue = (i: number) => {
+  const t = (i / (LUT_SIZE - 1) - 0.5) * 2
+  return Math.sign(t) * t * t * LUT_AB
+}
+
 export interface Grade {
   /** Linear white-balance gains */
   gains: Gains
@@ -38,12 +52,24 @@ export interface Grade {
   detail: Float32Array
   /** OKLab -> OKLab colour table, L fastest, then a, then b */
   lut: Float32Array
+  /** Darkening towards the corners (0-1) */
+  vignette: number
 }
 
 /** Measure the grade carried by a reference image. */
 export function measureLook(reference: Pixels): Profile {
-  return measureProfile(proxyToOklab(makeProxy(reference, ANALYSIS_SIZE), [1, 1, 1]))
+  const proxy = makeProxy(reference, ANALYSIS_SIZE)
+  return measureProfile(proxyToOklab(proxy, [1, 1, 1]), proxy.width, proxy.height)
 }
+
+/**
+ * How far a look is deliberately dark, 0-1.
+ *
+ * For most looks the reference's brightness is just its scene. When most of the
+ * frame sits in deep shadow the darkness is the look, and has to transfer.
+ */
+const lowKeyAmount = (look: Profile) =>
+  1 - smoothstep(0.16, 0.4, look.tone[QUANTILES.indexOf(0.5)])
 
 // ----------------------------------------------------------------------------
 // Tone
@@ -114,7 +140,11 @@ function backlightLift(tone: Float32Array): number {
  * Curve offsets towards the reference tonality, limited so that the look's
  * contrast and black/white levels transfer but its scene brightness does not.
  */
-function lookOffset(photo: Float32Array, look: Float32Array): (L: number) => number {
+function lookOffset(
+  photo: Float32Array,
+  look: Float32Array,
+  moody: number
+): (L: number) => number {
   const offsets = QUANTILES.map((p, i) => {
     const d = look[i] - photo[i]
     const ends = Math.abs(p - 0.5) * 2
@@ -122,7 +152,8 @@ function lookOffset(photo: Float32Array, look: Float32Array): (L: number) => num
       d < 0
         ? 0.085 - 0.06 * (p > 0.5 ? ends : 0) // keep whites bright
         : 0.07 + 0.01 * ends
-    return limit * Math.tanh((0.62 * d) / limit)
+    const limited = limit * Math.tanh((0.62 * d) / limit)
+    return d < 0 ? limited + (0.82 * d - limited) * moody : limited
   })
   return (L) => {
     let sw = 1e-6
@@ -139,10 +170,15 @@ function lookOffset(photo: Float32Array, look: Float32Array): (L: number) => num
   }
 }
 
-function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
+function buildCurve(
+  exposure: number,
+  photo: Float32Array,
+  look: Float32Array,
+  moody: number
+) {
   const exposed = photo.map((L) => expose(L, exposure)) as Float32Array
-  const offset = lookOffset(exposed, look)
-  const lift = backlightLift(exposed)
+  const offset = lookOffset(exposed, look, moody)
+  const lift = backlightLift(exposed) * (1 - moody)
   const curve = new Float32Array(CURVE_SIZE)
   for (let i = 0; i < CURVE_SIZE; i++) {
     const L = expose(i / (CURVE_SIZE - 1), exposure)
@@ -151,7 +187,9 @@ function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
     const guard =
       d > 0
         ? (0.25 + 0.75 * smoothstep(0, 0.4, L)) * (1 - smoothstep(0.8, 1, L))
-        : smoothstep(0, 0.25, L) * (1 - 0.75 * smoothstep(0.75, 0.97, L))
+        : smoothstep(0, 0.25, L) *
+          (1 - 0.75 * (1 - moody) * smoothstep(0.75, 0.97, L)) *
+          (1 - moody * smoothstep(0.88, 1, L))
     const shadows = lift * smoothstep(0.12, 0.34, L) * (1 - smoothstep(0.4, 0.72, L))
     curve[i] = L + d * guard + shadows
   }
@@ -161,11 +199,15 @@ function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
   const limited = new Float32Array(CURVE_SIZE)
   limited[mid] = curve[mid]
   const slope = (i: number) => {
-    const cap = Math.max(1.6, exposure * 1.35)
-    return clamp((curve[i] - curve[i - 1]) / step, 0.4, cap) * step
+    const cap = Math.max(1.6 + 2.4 * moody, exposure * 1.35)
+    return clamp((curve[i] - curve[i - 1]) / step, 0.4 - 0.15 * moody, cap) * step
   }
   for (let i = mid + 1; i < CURVE_SIZE; i++) limited[i] = limited[i - 1] + slope(i)
   for (let i = mid; i > 0; i--) limited[i - 1] = limited[i] - slope(i)
+
+  // Lights stay lights, however dark the rest of the frame gets
+  const dim = Math.max(0, curve[CURVE_SIZE - 1] - limited[CURVE_SIZE - 1])
+  for (let i = 0; i < CURVE_SIZE; i++) limited[i] += dim * Math.pow(i * step, 9)
 
   const detail = new Float32Array(CURVE_SIZE)
   for (let i = 0; i < CURVE_SIZE; i++) {
@@ -173,9 +215,11 @@ function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
     const lo = Math.max(0, i - 8)
     const hi = Math.min(CURVE_SIZE - 1, i + 8)
     const g = (limited[hi] - limited[lo]) / ((hi - lo) * step)
-    // Texture follows the curve only partly, and never amplifies deep shadows
+    // Texture follows brightness as well as slope, so darkened areas don't turn
+    // crunchy, and deep shadows are never amplified
     const cap = 1 + 0.2 * smoothstep(0.15, 0.45, limited[i])
-    detail[i] = clamp(Math.sqrt(Math.max(0, g)), 0.8, cap)
+    const ratio = limited[i] / Math.max(0.02, i * step)
+    detail[i] = clamp(Math.sqrt(Math.max(0, g * ratio)), 0.25, cap)
   }
   return { curve: limited, detail }
 }
@@ -183,23 +227,6 @@ function buildCurve(exposure: number, photo: Float32Array, look: Float32Array) {
 // ----------------------------------------------------------------------------
 // Colour
 // ----------------------------------------------------------------------------
-
-/** How much a colour looks like human skin (any tone), 0-1. */
-export function skinWeight(L: number, a: number, b: number): number {
-  const c = Math.hypot(a, b)
-  if (c < 0.008) return 0
-  const h = (Math.atan2(b, a) * 180) / Math.PI
-  // Flushed skin (nose, cheeks, lips) reaches into pink, but only at modest
-  // saturation; anything stronger there is clothing or neon
-  const limit = 0.11 + 0.05 * smoothstep(0, 35, h)
-  return (
-    smoothstep(-24, 6, h) *
-    (1 - smoothstep(72, 92, h)) *
-    smoothstep(0.008, 0.032, c) *
-    (1 - smoothstep(limit, limit + 0.05, c)) *
-    smoothstep(0.15, 0.3, L)
-  )
-}
 
 /** Hue of healthy skin, shared closely by all skin tones */
 const SKIN_HUE = (52 * Math.PI) / 180
@@ -226,7 +253,8 @@ function sectorShifts(photo: Profile, look: Profile): SectorShift[] {
   })
 }
 
-function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Array {
+/** `photo` is measured after its tone curve, on equal terms with the look */
+function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
   const N = LUT_SIZE
   const lut = new Float32Array(N * N * N * 3)
   const shifts = sectorShifts(photo, look)
@@ -235,17 +263,24 @@ function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Ar
   const saturation = clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
 
   // The look's tint is indexed from its own black to its own white, so place
-  // that range on the photo's graded black and white
-  const graded = (L: number) => curve[Math.round(clamp(L, 0, 1) * (CURVE_SIZE - 1))]
-  const black = graded(photo.tone[1])
-  const range = Math.max(0.25, graded(photo.tone[photo.tone.length - 2]) - black)
+  // that range on the photo's black and white
+  const black = photo.tone[1]
+  const range = Math.max(0.25, photo.tone[photo.tone.length - 2] - black)
+
+  // A dark look is about how the person stands out from the room, so match
+  // skin with skin when both pictures have some
+  const bothSkin =
+    moody * smoothstep(0.004, 0.02, look.skin.mass) * smoothstep(0.004, 0.02, photo.skin.mass)
+  const skinGain = clamp(look.skin.saturation / photo.skin.saturation || 1, 0.8, 1.8)
+  const skinLight = clamp(look.skin.lightness / photo.skin.lightness || 1, 1, 1.45)
+  const spotlight = 0.25 * moody * (1 - bothSkin) + (skinLight - 1) * bothSkin
 
   const TINT_LIMIT = 0.066
   const CAST_LIMIT = 0.022
   for (let k = 0; k < N; k++) {
-    const b = (k / (N - 1) - 0.5) * 2 * LUT_AB
+    const b = lutValue(k)
     for (let j = 0; j < N; j++) {
-      const a = (j / (N - 1) - 0.5) * 2 * LUT_AB
+      const a = lutValue(j)
       const c = Math.hypot(a, b)
       let h = Math.atan2(b, a)
       if (h < 0) h += 2 * Math.PI
@@ -268,9 +303,20 @@ function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Ar
         // Saturation. Boosts act like vibrance: already vivid colours get less.
         let gain = saturation * hueGain
         if (gain > 1) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
-        gain = gain * (1 - skin) + clamp(gain, 0.74, 1.04) * skin
+        const own = L > 0.02 ? c / L : 0
+        if (gain < 1) {
+          // Dark looks mute the room but keep vivid accents as eye-catchers
+          gain += (1 - gain) * moody * smoothstep(0.14, 0.32, own)
+        }
+        let skinBase = clamp(gain, 0.74, 1.04) * (1 - bothSkin) + skinGain * bothSkin
+        if (own > 0) {
+          // Skin washed out by glare is brought up to the look's own richness
+          const short = Math.max(0, look.skin.saturation / own - skinBase)
+          skinBase += Math.min(1, 0.8 * short) * bothSkin * smoothstep(0.03, 0.075, own)
+        }
+        gain = gain * (1 - skin) + skinBase * skin
         // Deep shadows lose colour, as they do on film; this also hides noise
-        gain *= 0.35 + 0.65 * smoothstep(0.03, 0.26, L)
+        gain *= 1 - 0.65 * (1 - smoothstep(0.03, 0.26, L)) * (1 - 0.7 * skin)
 
         // Skin keeps its hue, and stray reds and yellows ease towards healthy
         const turn =
@@ -302,8 +348,11 @@ function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Ar
             const along = ta * SKIN_AXIS[0] + tb * SKIN_AXIS[1]
             const keepA = Math.max(0, along) * SKIN_AXIS[0]
             const keepB = Math.max(0, along) * SKIN_AXIS[1]
-            const sa = keepA * 0.75 + (ta - keepA) * 0.4
-            const sb = keepB * 0.75 + (tb - keepB) * 0.4
+            // Dark skin tones hold less colour in absolute terms, so the same
+            // tint would overpower them
+            const room = Math.min(1, L / 0.65)
+            const sa = (keepA * 0.75 + (ta - keepA) * 0.4 * room) * room
+            const sb = (keepB * 0.75 + (tb - keepB) * 0.4 * room) * room
             ta += (sa - ta) * skin
             tb += (sb - tb) * skin
           }
@@ -327,10 +376,26 @@ function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Ar
           nb -= rb * scale
         }
 
+        // Whatever the look does, skin keeps most of its warmth: grey skin reads
+        // as ill, especially on pale faces that have little colour to lose
+        if (skin > 0) {
+          const warmth = na * SKIN_AXIS[0] + nb * SKIN_AXIS[1]
+          const floor = 0.7 * (a * SKIN_AXIS[0] + b * SKIN_AXIS[1])
+          const missing = Math.max(0, floor - warmth) * skin
+          na += missing * SKIN_AXIS[0]
+          nb += missing * SKIN_AXIS[1]
+        }
+
         // Added colour gets denser, not brighter (subtractive, like dye)
         const added = Math.max(0, Math.hypot(na, nb) - c)
         const o = (i + N * (j + N * k)) * 3
-        lut[o] = clamp(L + hueLift * (1 - skin) - 0.22 * added * smoothstep(0.1, 0.5, L), 0, 1)
+        // In a dark look the person stays lit while the room falls away
+        const lit = 1 + spotlight * skin * (1 - smoothstep(0.45, 0.75, L))
+        lut[o] = clamp(
+          L * lit + hueLift * (1 - skin) - 0.22 * added * smoothstep(0.1, 0.5, L),
+          0,
+          1
+        )
         lut[o + 1] = na
         lut[o + 2] = nb
       }
@@ -346,33 +411,29 @@ function buildLut(photo: Profile, look: Profile, curve: Float32Array): Float32Ar
 /** Solve the grade that gives `photo` the character of `look`. */
 export function solveGrade(photo: Pixels, look: Profile): Grade {
   const proxy = makeProxy(photo, ANALYSIS_SIZE)
+  const { width, height } = proxy
   const gains = estimateWhiteBalance(proxy)
   const lab = proxyToOklab(proxy, gains)
+  const moody = lowKeyAmount(look)
 
-  const exposure = exposureFactor(lab, centreWeights(proxy.width, proxy.height))
-  const { curve, detail } = buildCurve(exposure, lightnessQuantiles(lab), look.tone)
+  // Brightening a photo only to darken it again would just add noise
+  const needed = exposureFactor(lab, centreWeights(width, height))
+  const exposure = needed > 1 ? 1 + (needed - 1) * (1 - moody) : needed
+  const { curve, detail } = buildCurve(exposure, lightnessQuantiles(lab), look.tone, moody)
 
-  // Colour is compared after exposure, on equal terms with the reference
   for (let i = 0; i < lab.length; i += 3) {
     const L = lab[i]
-    const k = L > 1e-4 ? expose(L, exposure) / L : 1
+    const k = curve[Math.round(clamp(L, 0, 1) * (CURVE_SIZE - 1))] / Math.max(0.02, L)
     lab[i] = L * k
     lab[i + 1] *= k
     lab[i + 2] *= k
   }
-  const profile = measureProfile(lab)
-  const lut = buildLut(profile, look, identityAfter(exposure, curve))
-  return { gains, curve, detail, lut }
-}
-
-/** The part of `curve` that acts after exposure, sampled over exposed lightness */
-function identityAfter(exposure: number, curve: Float32Array): Float32Array {
-  const out = new Float32Array(CURVE_SIZE)
-  let j = 0
-  for (let i = 0; i < CURVE_SIZE; i++) {
-    const target = i / (CURVE_SIZE - 1)
-    while (j < CURVE_SIZE - 1 && expose(j / (CURVE_SIZE - 1), exposure) < target) j++
-    out[i] = curve[j]
+  const toned = measureProfile(lab, width, height)
+  return {
+    gains,
+    curve,
+    detail,
+    lut: buildLut(toned, look, moody),
+    vignette: 0.85 * moody * Math.max(0, look.falloff - toned.falloff),
   }
-  return out
 }

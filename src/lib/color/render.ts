@@ -4,9 +4,9 @@
  * Tone is adjusted on an edge-aware base layer and fine detail is added back, so
  * lifting a dark photo keeps its local contrast instead of turning flat and hazy.
  */
-import { clamp, makeProxy, proxyToOklab, smoothstep } from "./analysis"
+import { clamp, frameRadius, makeProxy, proxyToOklab, smoothstep } from "./analysis"
 import type { Pixels } from "./analysis"
-import { CURVE_SIZE, LUT_AB, LUT_SIZE } from "./grade"
+import { CURVE_SIZE, LUT_SIZE, lutPosition } from "./grade"
 import type { Grade } from "./grade"
 import {
   SRGB_TO_LINEAR,
@@ -116,7 +116,7 @@ export function renderStrip(
   fullHeight = strip.height
 ): Uint8ClampedArray {
   const { data, width } = strip
-  const { gains, curve, detail, lut } = grade
+  const { gains, curve, detail, lut, vignette } = grade
   const { cells } = base
   const out = new Uint8ClampedArray(data.length)
   const local = new Float64Array(CELL)
@@ -124,7 +124,6 @@ export function renderStrip(
   const rgb = new Float64Array(3)
   const N = LUT_SIZE
   const NN = N * N
-  const abScale = (N - 1) / (2 * LUT_AB)
   const last = N - 1.0001
 
   for (let row = 0; row < strip.height; row++) {
@@ -181,15 +180,22 @@ export function renderStrip(
       const cf = cp - ci
       const toned =
         curve[ci] * (1 - cf) + curve[ci + 1] * cf + (L - B) * detail[ci]
-      const L1 = clamp(toned, 0, 1)
+      const shade =
+        vignette > 0
+          ? 1 -
+            vignette *
+              smoothstep(0.3, 1, frameRadius(x, y, width, fullHeight)) *
+              (1 - smoothstep(0.55, 0.9, toned)) // lights stay lit
+          : 1
+      const L1 = clamp(toned * shade, 0, 1)
 
       // In OKLab, scaling L, a and b together is a pure exposure change
-      const k = L > 0.02 ? clamp(L1 / L, 0.5, 1.7) : 1
+      const k = L > 0.02 ? clamp(L1 / L, 0.1, 1.7) : 1
 
       // Trilinear colour table lookup
       const lx = Math.min(L1 * (N - 1), last)
-      const ax = clamp((a * k + LUT_AB) * abScale, 0, last)
-      const bz = clamp((b * k + LUT_AB) * abScale, 0, last)
+      const ax = Math.min(lutPosition(a * k) * (N - 1), last)
+      const bz = Math.min(lutPosition(b * k) * (N - 1), last)
       const li = lx | 0
       const ai = ax | 0
       const bi = bz | 0
