@@ -143,16 +143,17 @@ function backlightLift(tone: Float32Array): number {
 function lookOffset(
   photo: Float32Array,
   look: Float32Array,
-  moody: number
+  moody: number,
+  designed: boolean
 ): (L: number) => number {
   const offsets = QUANTILES.map((p, i) => {
     const d = look[i] - photo[i]
     const ends = Math.abs(p - 0.5) * 2
     const limit =
-      d < 0
+      (d < 0
         ? 0.085 - 0.06 * (p > 0.5 ? ends : 0) // keep whites bright
-        : 0.07 + 0.01 * ends
-    const limited = limit * Math.tanh((0.62 * d) / limit)
+        : 0.07 + 0.01 * ends) * (designed ? 1.5 : 1)
+    const limited = limit * Math.tanh(((designed ? 0.8 : 0.62) * d) / limit)
     return d < 0 ? limited + (0.82 * d - limited) * moody : limited
   })
   return (L) => {
@@ -174,10 +175,11 @@ function buildCurve(
   exposure: number,
   photo: Float32Array,
   look: Float32Array,
-  moody: number
+  moody: number,
+  designed: boolean
 ) {
   const exposed = photo.map((L) => expose(L, exposure)) as Float32Array
-  const offset = lookOffset(exposed, look, moody)
+  const offset = lookOffset(exposed, look, moody, designed)
   const lift = backlightLift(exposed) * (1 - moody)
   const curve = new Float32Array(CURVE_SIZE)
   for (let i = 0; i < CURVE_SIZE; i++) {
@@ -245,6 +247,13 @@ function sectorShifts(photo: Profile, look: Profile): SectorShift[] {
     // Needs evidence in the look; the photo only has to contain the colour
     const w = smoothstep(0.004, 0.05, r.mass) * smoothstep(0, 0.01, s.mass)
     if (w === 0) return { hue: 0, gain: 1, lift: 0 }
+    if (look.design) {
+      return {
+        hue: clamp(0.9 * (r.hue - s.hue), -0.45, 0.45) * w,
+        gain: Math.pow(clamp(r.chroma / Math.max(0.02, s.chroma), 0.4, 1.3), 0.8 * w),
+        lift: clamp(0.5 * (r.lightness - s.lightness), -0.1, 0.03) * w,
+      }
+    }
     return {
       hue: clamp(0.7 * (r.hue - s.hue), -0.3, 0.3) * w,
       gain: Math.pow(clamp(r.chroma / Math.max(0.02, s.chroma), 0.5, 2), 0.4 * w),
@@ -260,7 +269,9 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
   const shifts = sectorShifts(photo, look)
 
   const ratio = clamp(look.chroma / Math.max(0.012, photo.chroma), 0.15, 3)
-  const saturation = clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
+  const saturation =
+    look.design?.saturation ??
+    clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
 
   // The look's tint is indexed from its own black to its own white, so place
   // that range on the photo's black and white
@@ -273,7 +284,11 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
     moody * smoothstep(0.004, 0.02, look.skin.mass) * smoothstep(0.004, 0.02, photo.skin.mass)
   const skinGain = clamp(look.skin.saturation / photo.skin.saturation || 1, 0.8, 1.8)
   const skinLight = clamp(look.skin.lightness / photo.skin.lightness || 1, 1, 1.45)
-  const spotlight = 0.25 * moody * (1 - bothSkin) + (skinLight - 1) * bothSkin
+  // Designed looks deepen the picture; keep faces from sinking with it
+  const spotlight =
+    0.25 * moody * (1 - bothSkin) +
+    (skinLight - 1) * bothSkin +
+    (look.design ? 0.14 * (1 - moody) : 0)
 
   const TINT_LIMIT = 0.066
   const CAST_LIMIT = 0.022
@@ -291,17 +306,17 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
       const f = smoothstep(0, 1, x - Math.floor(x))
       const s0 = shifts[k0]
       const s1 = shifts[(k0 + 1) % HUE_SECTORS]
-      const vivid = smoothstep(0.01, 0.06, c)
+      const vivid = smoothstep(0, 0.09, c)
       const hueShift = (s0.hue * (1 - f) + s1.hue * f) * vivid
       const hueGain = 1 + (s0.gain * (1 - f) + s1.gain * f - 1) * vivid
-      const hueLift = (s0.lift * (1 - f) + s1.lift * f) * smoothstep(0.03, 0.12, c)
+      const hueLift = (s0.lift * (1 - f) + s1.lift * f) * smoothstep(0.02, 0.14, c)
 
       for (let i = 0; i < N; i++) {
         const L = i / (N - 1)
         const skin = skinWeight(L, a, b)
 
         // Saturation. Boosts act like vibrance: already vivid colours get less.
-        let gain = saturation * hueGain
+        let gain = Math.min(1.5, saturation * hueGain)
         if (gain > 1) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
         const own = L > 0.02 ? c / L : 0
         if (gain < 1) {
@@ -337,10 +352,12 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
           // A tint opposing a vivid colour muddies it, so it backs off there
           const opposing = c > 1e-4 ? Math.max(0, -(ta * a + tb * b) / (m * c)) : 0
           const crossing = c > 1e-4 ? Math.abs(ta * b - tb * a) / (m * c) : 0
+          const strength = TINT_LIMIT * Math.tanh((0.95 * m) / TINT_LIMIT)
+          // The stronger the tint, the more gradually it lets go: a quick change
+          // would tear soft gradients such as clouds into patches
           const respect =
-            1 - (0.55 * opposing + 0.35 * crossing) * smoothstep(0.04, 0.14, c)
-          const scale =
-            ((TINT_LIMIT * Math.tanh((0.95 * m) / TINT_LIMIT)) / m) * window * respect
+            1 - (0.8 * opposing + 0.35 * crossing) * smoothstep(0, 0.02 + 3.2 * strength, c)
+          const scale = (strength / m) * window * respect
           ta *= scale
           tb *= scale
           if (skin > 0) {
@@ -366,7 +383,9 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
         const rb = sampleTint(photo.tint, t, 1)
         const rm = Math.hypot(ra, rb)
         if (rm > 1e-5) {
-          const neutral = 1 - smoothstep(0.045, 0.12, c)
+          // Leave most of a blue cast: it is the colour of dusk and shade
+          const cool = 1 - 0.7 * (1 - moody) * smoothstep(0, 0.02, -rb)
+          const neutral = (1 - smoothstep(0.045, 0.12, c)) * cool
           const scale =
             ((CAST_LIMIT * Math.tanh((0.6 * rm) / CAST_LIMIT)) / rm) *
             neutral *
@@ -389,7 +408,7 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
         // Added colour gets denser, not brighter (subtractive, like dye)
         const added = Math.max(0, Math.hypot(na, nb) - c)
         const o = (i + N * (j + N * k)) * 3
-        // In a dark look the person stays lit while the room falls away
+        // The person stays lit while the picture around them deepens
         const lit = 1 + spotlight * skin * (1 - smoothstep(0.45, 0.75, L))
         lut[o] = clamp(
           L * lit + hueLift * (1 - skin) - 0.22 * added * smoothstep(0.1, 0.5, L),
@@ -412,14 +431,20 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
 export function solveGrade(photo: Pixels, look: Profile): Grade {
   const proxy = makeProxy(photo, ANALYSIS_SIZE)
   const { width, height } = proxy
-  const gains = estimateWhiteBalance(proxy)
-  const lab = proxyToOklab(proxy, gains)
   const moody = lowKeyAmount(look)
+  const gains = estimateWhiteBalance(proxy, 1 - moody)
+  const lab = proxyToOklab(proxy, gains)
 
   // Brightening a photo only to darken it again would just add noise
   const needed = exposureFactor(lab, centreWeights(width, height))
   const exposure = needed > 1 ? 1 + (needed - 1) * (1 - moody) : needed
-  const { curve, detail } = buildCurve(exposure, lightnessQuantiles(lab), look.tone, moody)
+  const { curve, detail } = buildCurve(
+    exposure,
+    lightnessQuantiles(lab),
+    look.tone,
+    moody,
+    look.design !== undefined
+  )
 
   for (let i = 0; i < lab.length; i += 3) {
     const L = lab[i]
@@ -428,12 +453,13 @@ export function solveGrade(photo: Pixels, look: Profile): Grade {
     lab[i + 1] *= k
     lab[i + 2] *= k
   }
-  const toned = measureProfile(lab, width, height)
+  const toned = measureProfile(lab, width, height, true)
   return {
     gains,
     curve,
     detail,
     lut: buildLut(toned, look, moody),
-    vignette: 0.85 * moody * Math.max(0, look.falloff - toned.falloff),
+    vignette:
+      look.design?.vignette ?? 0.85 * moody * Math.max(0, look.falloff - toned.falloff),
   }
 }

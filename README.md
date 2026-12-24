@@ -30,11 +30,12 @@ flowchart LR
 4. **Solve and protect.** The two are combined in OKLab into a smooth tone curve and a 33³ colour table. Skin keeps its hue, whites and blacks stay clean, and saturated colours roll off instead of clipping.
 5. **Render.** Tone is applied to an edge-aware base layer so texture survives, shadow colour noise is reduced, and the output is dithered to avoid banding.
 
-The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies.
+The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies. Looks can also be designed by hand instead of measured from a photo: see `design.ts` and `src/data/cinematic-looks.ts`.
 
 ## Features
 
 - Drag-and-drop upload with instant preview
+- Cinematic looks designed for phone photos, including a near-black one for the gym
 - Curated reference looks (responsive grid, sidebar, and mobile gallery)
 - Instant intensity slider, from the original to the full grade
 - Adapts to the photo: underexposed, backlit, tungsten-lit and high-key shots
@@ -54,7 +55,7 @@ npm test
 src/
   components/   DropZone, ImagePreview, LooksGallery, IntensitySlider, ExportPanel
   hooks/        useColorTransfer, useImageUpload
-  data/         reference-looks.ts
+  data/         reference-looks.ts, cinematic-looks.ts
   lib/color/    analysis.ts, grade.ts, render.ts, oklab.ts, worker.ts
   lib/export/   crop presets and download
 ```

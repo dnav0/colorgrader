@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { SRGB_TO_LINEAR, linearToOklab } from "./oklab"
 import type { Pixels } from "./analysis"
+import { CINEMATIC_LOOKS } from "../../data/cinematic-looks"
+import { designLook } from "./design"
 import { measureLook, solveGrade } from "./grade"
 import { buildBaseLayer, renderStrip } from "./render"
 
@@ -167,6 +169,60 @@ describe("colour grade", () => {
       for (let i = 1; i < curve.length; i++) {
         expect(curve[i]).toBeGreaterThanOrEqual(curve[i - 1])
       }
+    }
+  })
+
+  describe("with a designed cinematic look", () => {
+    const PHONE_SKY: Rgb = [70, 130, 220]
+    const PHONE_GRASS: Rgb = [110, 165, 50]
+    const photo = picture([PHONE_SKY, PHONE_GRASS, SKIN[1], GREY, [235, 235, 235], [40, 40, 40]])
+    const feature = CINEMATIC_LOOKS.find((l) => l.id === "cinematic-feature-film")!
+    const { data } = grade(photo, designLook(feature.design!))
+    const before = (i: number) => blockColour(photo, i)
+    const after = (i: number) => blockColour({ ...photo, data }, i)
+
+    it("deepens and calms a neon sky, and keeps it blue", () => {
+      expect(after(0).chroma).toBeLessThan(before(0).chroma * 0.85)
+      expect(after(0).L).toBeLessThan(before(0).L)
+      expect(after(0).hue).toBeGreaterThan(-140)
+      expect(after(0).hue).toBeLessThan(-95)
+    })
+
+    it("calms neon foliage without turning it brown", () => {
+      expect(after(1).chroma).toBeLessThan(before(1).chroma * 0.85)
+      expect(after(1).hue).toBeGreaterThan(98)
+    })
+
+    it("leaves skin natural", () => {
+      expect(Math.abs(after(2).hue - before(2).hue)).toBeLessThan(15)
+    })
+  })
+
+  it("keeps soft gradients smooth under a look with clashing colours", () => {
+    // Orange ground under a blue sky: the tint must not flip partway up a cloud
+    const desert = measureLook(
+      picture([[190, 110, 60], [170, 95, 50], [150, 85, 50], [120, 170, 230], [150, 195, 240]])
+    )
+    const width = 256
+    const cloud: Pixels = { data: new Uint8ClampedArray(width * 64 * 4), width, height: 64 }
+    for (let i = 0; i < width * 64; i++) {
+      const t = (i % width) / (width - 1)
+      cloud.data.set([110 + 120 * t, 116 + 118 * t, 128 + 110 * t, 255], i * 4)
+    }
+    const { data } = grade(cloud, desert)
+    const lab = new Float64Array(3)
+    const row = Array.from({ length: width }, (_, x) => {
+      const sum = [0, 0]
+      for (let y = 16; y < 48; y++) {
+        const i = (y * width + x) * 4
+        linearToOklab(SRGB_TO_LINEAR[data[i]], SRGB_TO_LINEAR[data[i + 1]], SRGB_TO_LINEAR[data[i + 2]], lab)
+        sum[0] += lab[1] / 32
+        sum[1] += lab[2] / 32
+      }
+      return sum
+    })
+    for (let x = 16; x < width; x++) {
+      expect(Math.hypot(row[x][0] - row[x - 16][0], row[x][1] - row[x - 16][1])).toBeLessThan(0.02)
     }
   })
 

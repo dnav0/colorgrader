@@ -7,6 +7,7 @@
 import type { Pixels, Profile } from "./analysis"
 import type { SolvedGrade, WorkerRequest, WorkerResponse } from "./worker"
 
+export { designLook } from "./design"
 export type { Profile } from "./analysis"
 export type { SolvedGrade } from "./worker"
 

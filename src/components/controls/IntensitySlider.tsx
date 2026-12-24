@@ -96,7 +96,7 @@ export function IntensitySlider({
       {/* Slider with label and value on same row */}
       <div
         className={cn(
-          "flex items-center gap-4",
+          "flex items-center gap-3 sm:gap-4",
           disabled && "opacity-50 pointer-events-none"
         )}
       >
@@ -112,7 +112,7 @@ export function IntensitySlider({
 
         {/* Elastic slider in the middle */}
         <div
-          className="flex w-full touch-none select-none items-center justify-center gap-4"
+          className="flex w-full min-w-0 touch-none select-none items-center justify-center gap-2 sm:gap-4"
         >
           {/* Left icon */}
           <motion.div

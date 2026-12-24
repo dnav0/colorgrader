@@ -80,8 +80,10 @@ const TINT: [number, number] = [0.857, 0.514]
  * edges (Grey Edge). When they disagree, the colour belongs to the scene rather
  * than the light, so the correction backs off. It is always partial: removing a
  * cast completely makes candlelight and sunsets look clinical.
+ *
+ * `keepCool` (0-1) is how much to favour keeping blue light as it is.
  */
-export function estimateWhiteBalance(proxy: Proxy): Gains {
+export function estimateWhiteBalance(proxy: Proxy, keepCool = 1): Gains {
   const { rgb, width, height } = proxy
   const P = 5
   const surface = [0, 0, 0]
@@ -120,7 +122,10 @@ export function estimateWhiteBalance(proxy: Proxy): Gains {
   const strength = 0.75 * confidence
   const significant = smoothstep(0.03, 0.16, Math.abs(warm))
   const plausible = 1 / (1 + (Math.abs(warm) / 1.5) ** 4)
-  warm = clamp(warm * strength * significant * plausible, -0.3, 0.8)
+  // Blue light is usually shade or dusk, which people like; amber light indoors
+  // is usually a mistake. Correct the first only lightly, unless told otherwise.
+  if (warm < 0) warm *= 1 - 0.5 * keepCool
+  warm = clamp(warm * strength * significant * plausible, -0.2 - 0.1 * (1 - keepCool), 0.8)
   tint = clamp(tint * strength * 0.6, -0.12, 0.12)
 
   const r = Math.exp(-(warm * WARM[0] + tint * TINT[0]))
@@ -180,6 +185,16 @@ export interface Profile {
   skin: SkinTone
   /** How much darker the edges of the frame are than its centre (0-1) */
   falloff: number
+  /**
+   * Present on looks designed by hand rather than measured from a picture. Their
+   * colours are targets, so photos are matched to them more closely.
+   */
+  design?: {
+    /** Overall saturation multiplier */
+    saturation: number
+    /** Darkening towards the corners (0-1) */
+    vignette: number
+  }
 }
 
 /** Lightness quantiles of an OKLab image, optionally weighted per pixel. */
@@ -225,8 +240,16 @@ export function sampleTint(tint: Float32Array, t: number, axis: 0 | 1): number {
  * mean-shift search starts at true neutral and climbs to the nearest dense group
  * of colours, so vivid subjects are ignored but an overall wash is not.
  */
-function measureTint(lab: Float32Array, black: number, white: number): Float32Array {
-  const SIGMA = 0.055
+function measureTint(
+  lab: Float32Array,
+  black: number,
+  white: number,
+  isPhoto: boolean
+): Float32Array {
+  // In the user's photo only a cast on near-neutral surfaces counts. A big blue
+  // sky is a subject, and has to stay available for matching with other skies.
+  const SIGMA = isPhoto ? 0.03 : 0.055
+  const PRIOR = isPhoto ? 0.2 : 0.04
   const range = Math.max(0.1, white - black)
   const n = lab.length / 3
 
@@ -257,13 +280,27 @@ function measureTint(lab: Float32Array, black: number, white: number): Float32Ar
     return [a, b]
   }
 
-  const [ga, gb] = climb(null, 0, 0, 0.04)
+  const [ga, gb] = climb(null, 0, 0, PRIOR)
   const tint = new Float32Array(TINT_ZONES * 2)
   for (let z = 0; z < TINT_ZONES; z++) {
     // Thinly populated zones fall back to the image-wide tint
     const [a, b] = climb(z / (TINT_ZONES - 1), ga, gb, 0.015)
-    tint[z * 2] = a
-    tint[z * 2 + 1] = b
+    // Zones can lock on to different subjects (orange ground, blue sky). Keep
+    // each near the overall tint so it cannot flip halfway up a gradient.
+    const drift = Math.hypot(a - ga, b - gb)
+    const keep = drift > 1e-6 ? (0.035 * Math.tanh(drift / 0.035)) / drift : 1
+    tint[z * 2] = ga + (a - ga) * keep
+    tint[z * 2 + 1] = gb + (b - gb) * keep
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const raw = tint.slice()
+    for (let z = 0; z < TINT_ZONES; z++) {
+      const lo = Math.max(0, z - 1) * 2
+      const hi = Math.min(TINT_ZONES - 1, z + 1) * 2
+      for (const c of [0, 1]) {
+        tint[z * 2 + c] = raw[lo + c] / 4 + raw[z * 2 + c] / 2 + raw[hi + c] / 4
+      }
+    }
   }
   return tint
 }
@@ -341,11 +378,16 @@ function measureFalloff(lab: Float32Array, width: number, height: number): numbe
 }
 
 /** Measure the tonal and colour character of an OKLab image. */
-export function measureProfile(lab: Float32Array, width: number, height: number): Profile {
+export function measureProfile(
+  lab: Float32Array,
+  width: number,
+  height: number,
+  isPhoto = false
+): Profile {
   const tone = lightnessQuantiles(lab)
   const black = tone[1]
   const white = tone[tone.length - 2]
-  const tint = measureTint(lab, black, white)
+  const tint = measureTint(lab, black, white, isPhoto)
   const range = Math.max(0.1, white - black)
 
   const mass = new Float64Array(HUE_SECTORS)

@@ -3,7 +3,13 @@
  * The grade is measured from the image at runtime, see src/lib/color.
  */
 
-export type LookCategory = "warm" | "cool" | "vibrant" | "muted"
+import type { LookDesign } from "@/lib/color/design"
+import { CINEMATIC_LOOKS } from "./cinematic-looks"
+
+export type LookCategory = "cinematic" | "warm" | "cool" | "vibrant" | "muted"
+
+/** Categories in display order; the first is shown by default */
+export const CATEGORIES: LookCategory[] = ["cinematic", "warm", "cool", "vibrant", "muted"]
 
 export interface ReferenceLook {
   /** Unique identifier */
@@ -12,12 +18,17 @@ export interface ReferenceLook {
   name: string
   /** Category for grouping */
   category: LookCategory
-  /** Path to thumbnail image (for gallery display) */
+  /** Path to thumbnail image; measured for the grade unless `design` is set */
   thumbnail: string
+  /** Hand-designed grade, used instead of measuring the thumbnail */
+  design?: LookDesign
+  /** Strength to start at (0-100), until the user moves the slider */
+  defaultIntensity?: number
 }
 
 /** Reference look definitions */
 export const REFERENCE_LOOKS: ReferenceLook[] = [
+  ...CINEMATIC_LOOKS,
   // ============================================
   // WARM - Golden hour, sunset, autumn tones
   // ============================================
@@ -279,6 +290,7 @@ export const REFERENCE_LOOKS: ReferenceLook[] = [
  * Category display labels and order
  */
 export const CATEGORY_LABELS: Record<LookCategory, string> = {
+  cinematic: "Cinematic",
   warm: "Warm",
   cool: "Cool",
   vibrant: "Vibrant",

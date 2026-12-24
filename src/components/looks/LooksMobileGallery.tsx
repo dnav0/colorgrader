@@ -2,9 +2,9 @@ import { cn } from "@/lib/utils"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { LookCard } from "./LookCard"
 import {
+  CATEGORIES,
   CATEGORY_LABELS,
   getLooksByCategory,
-  type LookCategory,
   type ReferenceLook,
 } from "@/data/reference-looks"
 
@@ -13,8 +13,6 @@ interface LooksMobileGalleryProps {
   selectedLookId?: string
   className?: string
 }
-
-const CATEGORIES: LookCategory[] = ["warm", "cool", "vibrant", "muted"]
 
 /**
  * Mobile gallery with tabs for categories and larger look cards
@@ -32,13 +30,13 @@ export function LooksMobileGallery({
       {/* Section header */}
       <h3 className="text-sm font-medium text-foreground mb-3 px-1">Looks</h3>
 
-      <Tabs defaultValue="warm" className="w-full">
-        <TabsList animated className="w-full grid grid-cols-4 bg-muted/30 mb-4">
+      <Tabs defaultValue={CATEGORIES[0]} className="w-full">
+        <TabsList animated className="w-full grid grid-cols-[1.35fr_repeat(4,1fr)] bg-muted/30 mb-4">
           {CATEGORIES.map((cat) => (
             <TabsTrigger
               key={cat}
               value={cat}
-              className="text-xs px-2 data-[state=active]:text-accent z-10"
+              className="text-xs px-1 data-[state=active]:text-accent z-10"
             >
               {CATEGORY_LABELS[cat]}
             </TabsTrigger>

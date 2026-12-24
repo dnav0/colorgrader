@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils"
 import {
+  CATEGORIES,
   CATEGORY_LABELS,
   getLooksByCategory,
   type ReferenceLook,
-  type LookCategory,
 } from "@/data/reference-looks"
 
 interface LooksGalleryProps {
@@ -31,9 +31,6 @@ export function LooksGallery({
 }: LooksGalleryProps) {
   const looksByCategory = getLooksByCategory()
 
-  // Order categories consistently
-  const categoryOrder: LookCategory[] = ['warm', 'cool', 'vibrant', 'muted']
-
   return (
     <div className={cn("w-full relative animate-slide-up", className)}>
       {/* Fade edges to hint scrollability on mobile */}
@@ -53,7 +50,7 @@ export function LooksGallery({
           "scroll-smooth"
         )}
       >
-        {categoryOrder.map((category) => {
+        {CATEGORIES.map((category) => {
           const looks = looksByCategory.get(category)
           if (!looks || looks.length === 0) return null
 

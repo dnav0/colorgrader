@@ -2,9 +2,7 @@ import { useState, useCallback, useEffect } from "react"
 import { cn } from "@/lib/utils"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { LooksGrid } from "./LooksGrid"
-import { CATEGORY_LABELS, REFERENCE_LOOKS, type LookCategory, type ReferenceLook } from "@/data/reference-looks"
-
-const CATEGORIES: LookCategory[] = ["warm", "cool", "vibrant", "muted"]
+import { CATEGORIES, CATEGORY_LABELS, REFERENCE_LOOKS, type ReferenceLook } from "@/data/reference-looks"
 
 // Size constraints
 const MIN_WIDTH = 280
@@ -119,13 +117,13 @@ export function LooksSidebar({
 
       {/* Tabs + Content */}
       <div className="flex-1 sidebar-scroll p-4 overflow-y-auto">
-        <Tabs defaultValue="warm" className="w-full">
-          <TabsList animated className="w-full grid grid-cols-4 bg-muted/30 mb-4">
+        <Tabs defaultValue={CATEGORIES[0]} className="w-full">
+          <TabsList animated className="w-full grid grid-cols-[1.35fr_repeat(4,1fr)] bg-muted/30 mb-4">
             {CATEGORIES.map((cat) => (
               <TabsTrigger
                 key={cat}
                 value={cat}
-                className="text-xs px-2 data-[state=active]:text-accent z-10"
+                className="text-xs px-1 data-[state=active]:text-accent z-10"
               >
                 {CATEGORY_LABELS[cat]}
               </TabsTrigger>

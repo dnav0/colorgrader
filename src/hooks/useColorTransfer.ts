@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react"
-import { measureLook, renderGrade, solveGrade, warmUp } from "@/lib/color"
+import { designLook, measureLook, renderGrade, solveGrade, warmUp } from "@/lib/color"
 import type { Profile, SolvedGrade } from "@/lib/color"
 import type { ReferenceLook } from "@/data/reference-looks"
 import { loadReferenceImageData } from "@/data/reference-looks"
@@ -52,7 +52,9 @@ const lookProfiles = new Map<string, Promise<Profile>>()
 function getLookProfile(look: ReferenceLook): Promise<Profile> {
   let profile = lookProfiles.get(look.id)
   if (!profile) {
-    profile = loadReferenceImageData(look).then(measureLook)
+    profile = look.design
+      ? Promise.resolve(designLook(look.design))
+      : loadReferenceImageData(look).then(measureLook)
     profile.catch(() => lookProfiles.delete(look.id))
     lookProfiles.set(look.id, profile)
   }
@@ -106,7 +108,8 @@ const exportScale = (img: HTMLImageElement) =>
  */
 export function useColorTransfer(sourceImageUrl: string | null): UseColorTransferReturn {
   const [selectedLook, setSelectedLook] = useState<ReferenceLook | null>(null)
-  const [intensity, setIntensity] = useState(DEFAULT_INTENSITY)
+  const [chosenIntensity, setIntensity] = useState<number | null>(null)
+  const intensity = chosenIntensity ?? selectedLook?.defaultIntensity ?? DEFAULT_INTENSITY
   const [result, setResult] = useState<GradedPreview | null>(null)
   const [failure, setFailure] = useState<{ sourceUrl: string; lookId: string } | null>(null)
   const photoRef = useRef<Photo | null>(null)
@@ -167,7 +170,7 @@ export function useColorTransfer(sourceImageUrl: string | null): UseColorTransfe
   const reset = useCallback(() => {
     photoRef.current = null
     setSelectedLook(null)
-    setIntensity(DEFAULT_INTENSITY)
+    setIntensity(null)
     setResult(null)
     setFailure(null)
   }, [])
