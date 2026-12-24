@@ -20,8 +20,8 @@ import {
 } from "mediabunny"
 import type { InputVideoTrack } from "mediabunny"
 import type { Pixels } from "@/lib/color/analysis"
-import { GradeRenderer } from "./gpu"
-import type { ClipGrade } from "./gpu"
+import { GradeRenderer } from "@/lib/color/gpu"
+import type { Grade } from "@/lib/color/grade"
 
 export interface ClipInfo {
   /** Size of the exported clip, upright */
@@ -41,7 +41,7 @@ export interface OpenedClip {
 
 export type ClipRequest =
   | { type: "open"; file: Blob }
-  | { type: "export"; file: Blob; clip: ClipGrade; intensity: number }
+  | { type: "export"; file: Blob; grade: Grade }
 
 export type ClipResponse =
   | { type: "progress"; progress: number }
@@ -123,7 +123,7 @@ async function openClip(file: Blob): Promise<OpenedClip> {
   return { info: { ...size, duration, isHdr }, frames }
 }
 
-async function exportClip(file: Blob, clip: ClipGrade, intensity: number): Promise<ArrayBuffer> {
+async function exportClip(file: Blob, grade: Grade): Promise<ArrayBuffer> {
   const { input, track } = await openTrack(file)
   const { width, height } = await outputSize(track)
   const { averagePacketRate, averageBitrate } = await track.computePacketStats(120)
@@ -149,7 +149,7 @@ async function exportClip(file: Blob, clip: ClipGrade, intensity: number): Promi
   if (!codec) throw new ClipError("This browser can't save video. Try the latest Chrome.")
 
   const renderer = new GradeRenderer(new OffscreenCanvas(width, height))
-  renderer.setGrade(clip)
+  renderer.setGrade(grade)
 
   const target = new BufferTarget()
   const conversion = await Conversion.init({
@@ -170,7 +170,8 @@ async function exportClip(file: Blob, clip: ClipGrade, intensity: number): Promi
           sample.toCanvasImageSource(),
           sample.displayWidth,
           sample.displayHeight,
-          intensity
+          // Grain moves with every frame, as on film
+          Math.round(sample.timestamp * 1000)
         )
         return new VideoSample(pixels, {
           format: "NV12",
@@ -202,7 +203,7 @@ self.onmessage = async (e: MessageEvent<ClipRequest>) => {
       const result = await openClip(request.file)
       send({ type: "done", result }, result.frames.map((f) => f.data.buffer as ArrayBuffer))
     } else {
-      const result = await exportClip(request.file, request.clip, request.intensity)
+      const result = await exportClip(request.file, request.grade)
       send({ type: "done", result }, [result])
     }
   } catch (error) {

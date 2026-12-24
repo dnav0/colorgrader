@@ -1,6 +1,6 @@
 # colorgrader
 
-Match any photo to a look you like, in seconds. Drop in a photo, pick a reference look, and colorgrader transfers the grade — in the browser, with a live intensity slider and one-click export.
+Cinematic colour for photos and videos. Pick a style, make it yours, save. Everything happens on your own device.
 
 **Status:** live at [colorgrader.app](https://colorgrader.app).
 
@@ -30,21 +30,20 @@ flowchart LR
 4. **Solve and protect.** The two are combined in OKLab into a smooth tone curve and a 33³ colour table. Skin keeps its hue, whites and blacks stay clean, and saturated colours roll off instead of clipping.
 5. **Render.** Tone is applied to an edge-aware base layer so texture survives, shadow colour noise is reduced, and the output is dithered to avoid banding.
 
-The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies. Looks can also be designed by hand instead of measured from a photo: see `design.ts` and `src/data/cinematic-looks.ts`.
+The engine lives in `src/lib/color`: `analysis.ts` measures, `grade.ts` solves, `render.ts` applies. Looks can also be designed by hand instead of measured from a photo: see `design.ts` and `src/data/styles.ts`.
 
 ### Video
 
-A clip gets one grade, averaged from a few of its frames, so the colour cannot flicker. `src/lib/video/gpu.ts` is the photo renderer rewritten as WebGL2 shaders and runs on every frame; the two have to stay in step. Decoding and encoding use the device's own hardware through WebCodecs, with [Mediabunny](https://mediabunny.dev) reading and writing the files. Exports are H.264 at up to 1080p, in standard-range BT.709.
+A clip gets one grade, averaged from a few of its frames, so the colour cannot flicker. `src/lib/color/gpu.ts` is the renderer rewritten as WebGL2 shaders. It draws every frame of a clip and the live preview of photos, while saved photos use `render.ts`; the two have to stay in step. Decoding and encoding use the device's own hardware through WebCodecs, with [Mediabunny](https://mediabunny.dev) reading and writing the files. Exports are H.264 at up to 1080p, in standard-range BT.709.
 
 ## Features
 
-- Drag-and-drop upload with instant preview
-- Cinematic looks designed for phone photos, including a near-black one for the gym
-- Curated reference looks (responsive grid, sidebar, and mobile gallery)
-- Instant intensity slider, from the original to the full grade
-- Adapts to the photo: underexposed, backlit, tungsten-lit and high-key shots
-- Full-resolution export that matches the preview
-- Video: live graded preview, then an MP4 with its original sound, ready to share to Edits or Instagram
+- Six styles, each previewed on your own photo, and a strength for each
+- Match a photo: copy the look of any picture and keep it as a style
+- Ten adjustments, live as you drag, with undo and redo
+- Hold the picture to compare it with the original
+- Photos up to 64 megapixels saved at full size; clips saved as 1080p MP4 with their sound
+- Built for phones first, with a side panel on wider screens
 
 ## Run it locally
 
@@ -58,12 +57,13 @@ npm test
 
 ```
 src/
-  components/   DropZone, ImagePreview, LooksGallery, IntensitySlider, ExportPanel
-  hooks/        useColorTransfer, useImageUpload
-  data/         reference-looks.ts, cinematic-looks.ts
-  lib/color/    analysis.ts, grade.ts, render.ts, oklab.ts, worker.ts
-  lib/export/   crop presets and download
-  lib/video/    gpu.ts (shaders), worker.ts (read, grade, write)
+  components/         Landing, StyleBands, shared buttons and sheets
+  components/editor/  Stage (picture), StyleTiles, Dial, Slider, SaveSheet
+  hooks/              useStyleGrades, useEdits (undo history)
+  data/styles.ts      the built-in styles
+  lib/color/          analysis, grade, adjust, render, gpu, worker
+  lib/video/          reading, grading and writing clips
+  lib/media.ts        opening photos and clips
 ```
 
 ## Stack

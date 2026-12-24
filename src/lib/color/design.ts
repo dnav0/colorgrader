@@ -22,6 +22,7 @@ export interface LookDesign {
   depth: number
   /** Hues that yellow moves to where it is light, and where it is not */
   yellow: { light: number; shade: number }
+  mono?: boolean
   /** How people should look in a dark scene; only used by low-key looks */
   skin?: Omit<SkinTone, "mass">
 }
@@ -66,6 +67,7 @@ export function designLook(design: LookDesign): Profile {
         light: ((design.yellow.light - 90) * Math.PI) / 180,
         shade: ((design.yellow.shade - 90) * Math.PI) / 180,
       },
+      mono: design.mono ?? false,
     },
   }
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { SRGB_TO_LINEAR, linearToOklab } from "./oklab"
 import type { Pixels } from "./analysis"
-import { CINEMATIC_LOOKS } from "../../data/cinematic-looks"
-import { designLook } from "./design"
+import { STYLES } from "../../data/styles"
+import { IDENTITY, NO_ADJUSTMENTS, applyEdits } from "./adjust"
+import type { Adjustments } from "./adjust"
 import { averageGrades, measureLook, solveGrade } from "./grade"
 import { buildBaseLayer, renderStrip } from "./render"
 
@@ -176,8 +177,8 @@ describe("colour grade", () => {
     const PHONE_SKY: Rgb = [70, 130, 220]
     const PHONE_GRASS: Rgb = [110, 165, 50]
     const photo = picture([PHONE_SKY, PHONE_GRASS, SKIN[1], GREY, [235, 235, 235], [40, 40, 40]])
-    const feature = CINEMATIC_LOOKS.find((l) => l.id === "cinematic-feature-film")!
-    const { data } = grade(photo, designLook(feature.design!))
+    const feature = STYLES.find((s) => s.id === "feature")!
+    const { data } = grade(photo, feature.profile)
     const before = (i: number) => blockColour(photo, i)
     const after = (i: number) => blockColour({ ...photo, data }, i)
 
@@ -199,8 +200,8 @@ describe("colour grade", () => {
 
     it("does not turn flushed skin pink", () => {
       const face = picture([[240, 178, 172], GREY, [235, 235, 235], [40, 40, 40]])
-      for (const look of CINEMATIC_LOOKS.filter((l) => l.name !== "Blackout")) {
-        const graded = { ...face, data: grade(face, designLook(look.design!)).data }
+      for (const look of STYLES.filter((s) => !["blackout", "noir"].includes(s.id))) {
+        const graded = { ...face, data: grade(face, look.profile).data }
         const was = blockColour(face, 0)
         const now = blockColour(graded, 0)
         expect(now.hue, look.name).toBeGreaterThan(was.hue - 3)
@@ -210,7 +211,7 @@ describe("colour grade", () => {
 
     it("enriches the faint colours of a dusk sky", () => {
       const dusk = picture([[190, 180, 215], [225, 185, 195], [60, 65, 80], [35, 38, 45]])
-      const graded = { ...dusk, data: grade(dusk, designLook(feature.design!)).data }
+      const graded = { ...dusk, data: grade(dusk, feature.profile).data }
       for (const i of [0, 1]) {
         expect(blockColour(graded, i).chroma).toBeGreaterThan(blockColour(dusk, i).chroma)
       }
@@ -227,7 +228,7 @@ describe("colour grade", () => {
           const v = inside ? spot[1] : background
           image.data.set([v, v, v, 255], i * 4)
         }
-        const solved = solveGrade(image, designLook(feature.design!))
+        const solved = solveGrade(image, feature.profile)
         return buildBaseLayer(image, solved).glow
       }
       const lamp = scene(30, [6, 255])
@@ -238,8 +239,8 @@ describe("colour grade", () => {
 
     it("keeps a bright yellow shirt yellow, even next to greenery", () => {
       const street = picture([[245, 205, 40], PHONE_GRASS, SKIN[1], GREY, [235, 235, 235], [40, 40, 40]])
-      for (const look of CINEMATIC_LOOKS.filter((l) => l.name !== "Blackout")) {
-        const graded = { ...street, data: grade(street, designLook(look.design!)).data }
+      for (const look of STYLES.filter((s) => !["blackout", "noir"].includes(s.id))) {
+        const graded = { ...street, data: grade(street, look.profile).data }
         // Pure yellow is 110 degrees in OKLCH; beyond that it turns lime
         expect(blockColour(graded, 0).hue, look.name).toBeLessThan(110)
         expect(blockColour(graded, 0).chroma, look.name).toBeGreaterThan(0.08)
@@ -291,6 +292,66 @@ describe("colour grade", () => {
     for (let i = 1; i < clip.curve.length; i++) {
       expect(clip.curve[i]).toBeGreaterThanOrEqual(clip.curve[i - 1])
     }
+  })
+
+  describe("adjustments", () => {
+    const photo = picture(SCENE)
+    const style = solveGrade(photo, STYLES[0].profile)
+    const develop = (grade = IDENTITY) =>
+      renderStrip(photo, grade, buildBaseLayer(photo, grade))
+    const edited = (changes: Partial<Adjustments>, strength = 1) =>
+      develop(applyEdits(style, strength, { ...NO_ADJUSTMENTS, ...changes }))
+    const patch = (data: Uint8ClampedArray, i: number) => blockColour({ ...photo, data }, i)
+
+    it("leaves a style alone at full strength, and the photo alone at none", () => {
+      expect(applyEdits(style, 1, NO_ADJUSTMENTS)).toBe(style)
+      expect(difference(edited({}, 0), photo.data)).toBeLessThan(2)
+      const half = difference(edited({}, 0.5), photo.data)
+      expect(half).toBeGreaterThan(2)
+      expect(half).toBeLessThan(difference(edited({}), photo.data))
+    })
+
+    it("moves each control the way its name says", () => {
+      const plain = develop(style)
+      const grey = patch(plain, 0)
+      expect(patch(edited({ light: 0.5 }), 0).L).toBeGreaterThan(grey.L + 0.03)
+      expect(patch(edited({ light: -0.5 }), 0).L).toBeLessThan(grey.L - 0.03)
+      expect(patch(edited({ warmth: 1 }), 0).b).toBeGreaterThan(grey.b + 0.02)
+      expect(patch(edited({ warmth: -1 }), 0).b).toBeLessThan(grey.b - 0.02)
+      expect(patch(edited({ colour: 1 }), 2).chroma).toBeGreaterThan(patch(plain, 2).chroma * 1.2)
+      expect(patch(edited({ colour: -1 }), 3).chroma).toBeLessThan(0.01)
+      expect(patch(edited({ fade: 1 }), 5).L).toBeGreaterThan(patch(plain, 5).L + 0.03)
+      expect(patch(edited({ shadows: 1 }), 5).L).toBeGreaterThan(patch(plain, 5).L + 0.03)
+      expect(patch(edited({ highlights: -1 }), 4).L).toBeLessThan(patch(plain, 4).L - 0.03)
+      const range = (data: Uint8ClampedArray) => patch(data, 4).L - patch(data, 5).L
+      expect(range(edited({ contrast: 1 }))).toBeGreaterThan(range(plain))
+      expect(range(edited({ contrast: -1 }))).toBeLessThan(range(plain))
+    })
+
+    it("never folds tones over, even with everything at its limit", () => {
+      for (const v of [-1, 1]) {
+        const { lut } = applyEdits(null, 0, {
+          ...NO_ADJUSTMENTS, light: v, contrast: v, shadows: v, highlights: v, fade: Math.max(0, v),
+        })
+        const middle = 33 * (16 + 33 * 16)
+        for (let i = 1; i < 33; i++) {
+          expect(lut[(middle + i) * 3]).toBeGreaterThanOrEqual(lut[(middle + i - 1) * 3] - 1e-6)
+        }
+      }
+    })
+
+    it("adds grain that is repeatable and does not shift brightness", () => {
+      const grainy = edited({ grain: 1 })
+      expect(grainy).toEqual(edited({ grain: 1 }))
+      expect(difference(grainy, develop(style))).toBeGreaterThan(3)
+      expect(Math.abs(patch(grainy, 0).L - patch(develop(style), 0).L)).toBeLessThan(0.01)
+    })
+
+    it("makes Noir truly black and white", () => {
+      const noir = STYLES.find((s) => s.id === "noir")!
+      const data = develop(solveGrade(photo, noir.profile))
+      for (let i = 0; i < SCENE.length; i++) expect(patch(data, i).chroma).toBeLessThan(0.012)
+    })
   })
 
   it("renders strips that join up without seams", () => {

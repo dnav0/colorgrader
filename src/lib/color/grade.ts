@@ -21,10 +21,13 @@ import {
   smoothstep,
 } from "./analysis"
 import type { Gains, Pixels, Profile } from "./analysis"
+import { lampAmount } from "./glow"
 
 /** Longest side of the image used for measurements */
 const ANALYSIS_SIZE = 256
 
+/** Longest side of the base layer and of the picture lamps are looked for in */
+export const BASE_SIZE = 384
 export const CURVE_SIZE = 1024
 export const LUT_SIZE = 33
 /** The colour table covers a and b in [-LUT_AB, LUT_AB] */
@@ -38,7 +41,7 @@ export const lutPosition = (v: number) =>
   0.5 + 0.5 * Math.sign(v) * Math.sqrt(Math.min(1, Math.abs(v) / LUT_AB))
 
 /** Inverse of lutPosition for grid point `i` */
-const lutValue = (i: number) => {
+export const lutValue = (i: number) => {
   const t = (i / (LUT_SIZE - 1) - 0.5) * 2
   return Math.sign(t) * t * t * LUT_AB
 }
@@ -58,6 +61,8 @@ export interface Grade {
   glow: number
   /** Large-scale contrast (0-1) */
   depth: number
+  /** Film grain (0-1) */
+  grain: number
 }
 
 /** Measure the grade carried by a reference image. */
@@ -455,8 +460,13 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
           nb += missing * SKIN_AXIS[1]
         }
 
+        if (look.design?.mono) {
+          na = sampleTint(look.tint, t, 0)
+          nb = sampleTint(look.tint, t, 1)
+        }
+
         // Added colour gets denser, not brighter (subtractive, like dye)
-        const added = Math.max(0, Math.hypot(na, nb) - c)
+        const added = look.design?.mono ? 0 : Math.max(0, Math.hypot(na, nb) - c)
         const o = (i + N * (j + N * k)) * 3
         // The person stays lit while the picture around them deepens
         const lit = 1 + spotlight * skin * (1 - smoothstep(0.45, 0.75, L))
@@ -511,8 +521,11 @@ export function solveGrade(photo: Pixels, look: Profile): Grade {
     lut: buildLut(toned, look, moody),
     vignette:
       look.design?.vignette ?? 0.85 * moody * Math.max(0, look.falloff - toned.falloff),
-    glow: look.design?.glow ?? 0,
+    glow: look.design?.glow
+      ? look.design.glow * lampAmount(makeProxy(photo, BASE_SIZE), gains)
+      : 0,
     depth: look.design?.depth ?? 0,
+    grain: 0,
   }
 }
 
@@ -536,5 +549,6 @@ export function averageGrades(grades: Grade[]): Grade {
     vignette: mean((g) => g.vignette),
     glow: mean((g) => g.glow),
     depth: mean((g) => g.depth),
+    grain: mean((g) => g.grain),
   }
 }

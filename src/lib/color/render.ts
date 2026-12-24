@@ -5,8 +5,9 @@
  * lifting a dark photo keeps its local contrast instead of turning flat and hazy.
  */
 import { clamp, frameRadius, makeProxy, proxyToOklab, smoothstep } from "./analysis"
-import type { Pixels } from "./analysis"
-import { CURVE_SIZE, LUT_SIZE, lutPosition } from "./grade"
+import type { Pixels, Proxy } from "./analysis"
+import { boxBlur, findLights, resize } from "./glow"
+import { BASE_SIZE, CURVE_SIZE, LUT_SIZE, lutPosition } from "./grade"
 import type { Grade } from "./grade"
 import {
   SRGB_TO_LINEAR,
@@ -16,8 +17,6 @@ import {
   oklabToLinear,
 } from "./oklab"
 
-/** Longest side of the base layer */
-export const BASE_SIZE = 384
 /** Guided-filter edge threshold (variance of lightness) */
 export const BASE_EPS = 0.006
 
@@ -35,36 +34,8 @@ export interface BaseLayer {
   cells: Float32Array
   /** Bloom to add, linear RGB per cell; null when the look has none */
   glow: Float32Array | null
-  /** Strength of that bloom after judging whether the picture has real lamps */
-  glowAmount: number
   width: number
   height: number
-}
-
-function boxBlur(src: Float32Array, width: number, height: number, r: number) {
-  const tmp = new Float32Array(src.length)
-  const out = new Float32Array(src.length)
-  for (let y = 0; y < height; y++) {
-    const row = y * width
-    let sum = 0
-    for (let x = 0; x < Math.min(r, width); x++) sum += src[row + x]
-    for (let x = 0; x < width; x++) {
-      if (x + r < width) sum += src[row + x + r]
-      if (x - r - 1 >= 0) sum -= src[row + x - r - 1]
-      tmp[row + x] = sum / (Math.min(width - 1, x + r) - Math.max(0, x - r) + 1)
-    }
-  }
-  for (let x = 0; x < width; x++) {
-    let sum = 0
-    for (let y = 0; y < Math.min(r, height); y++) sum += tmp[y * width + x]
-    for (let y = 0; y < height; y++) {
-      if (y + r < height) sum += tmp[(y + r) * width + x]
-      if (y - r - 1 >= 0) sum -= tmp[(y - r - 1) * width + x]
-      out[y * width + x] =
-        sum / (Math.min(height - 1, y + r) - Math.max(0, y - r) + 1)
-    }
-  }
-  return out
 }
 
 /** Fast guided filter (He & Sun 2015): solved small, applied at full size. */
@@ -103,96 +74,51 @@ export function buildBaseLayer(image: Pixels, grade: Grade): BaseLayer {
   let around = boxBlur(mean, width, height, wide)
   around = boxBlur(around, width, height, wide)
   for (let i = 0; i < n; i++) cells[i * CELL + 6] = around[i]
-  return { cells, ...buildGlow(proxy.rgb, width, height, grade), width, height }
+  return { cells, glow: buildGlow(proxy, grade), width, height }
 }
 
 /**
  * Bloom and halation: light sources spill softly into their surroundings, with
- * a warm rim close in, as they do on film. Broad bright areas such as clouds,
- * snow or white walls are not light sources and stay crisp.
+ * a warm rim close in, as they do on film.
  */
-function buildGlow(
-  rgb: Float32Array,
-  width: number,
-  height: number,
-  grade: Grade
-): { glow: Float32Array | null; glowAmount: number } {
-  if (grade.glow <= 0) return { glow: null, glowAmount: 0 }
-  // Bloom is so soft that half the size is plenty
-  const w = Math.max(1, width >> 1)
-  const h = Math.max(1, height >> 1)
-  const n = w * h
-  const size = Math.max(w, h)
-  const blur = (src: Float32Array, f: number) => {
-    const r = Math.max(1, Math.round(size * f))
-    let out = src
-    for (let pass = 0; pass < 3; pass++) out = boxBlur(out, w, h, r)
-    return out
-  }
-  const colour = [0, 1, 2].map((c) => resize(rgb, 3, c, width, height, w, h))
-  const lightness = new Float32Array(n)
-  const lab = new Float32Array(3)
-  const [gr, gg, gb] = grade.gains
-  for (let i = 0; i < n; i++) {
-    linearToOklab(colour[0][i] * gr, colour[1][i] * gg, colour[2][i] * gb, lab)
-    lightness[i] = lab[0]
-  }
-  const around = blur(lightness, 0.04)
-  const surroundings = blur(lightness, 0.09)
-  const isLight = lightness.map(
-    (L, i) =>
-      smoothstep(0.78, 0.95, L) *
-      smoothstep(0.14, 0.38, L - around[i]) *
-      // A lamp shines out of a darker scene; snow or a white dress does not
-      (1 - smoothstep(0.5, 0.68, surroundings[i]))
-  )
-  // Real lamps are few. Many scattered bright spots are sunlit leaves or water,
-  // where bloom would only look like haze.
-  const share = isLight.reduce((sum, light) => sum + light, 0) / n
-  const amount = grade.glow * (1 - smoothstep(0.008, 0.035, share))
-  if (amount <= 0) return { glow: null, glowAmount: 0 }
-
-  const glow = new Float32Array(width * height * 3)
+function buildGlow(proxy: Proxy, grade: Grade): Float32Array | null {
+  if (grade.glow <= 0) return null
+  const { lights, colour, blur, width, height } = findLights(proxy, grade.gains)
+  const glow = new Float32Array(proxy.width * proxy.height * 3)
   const rim = [1, 0.62, 0.42]
   for (let c = 0; c < 3; c++) {
-    const source = colour[c].map((v, i) => v * isLight[i])
+    const source = colour[c].map((v, i) => v * lights[i])
     const near = blur(source, 0.006)
     const far = blur(source, 0.03)
-    const mixed = near.map((v, i) => amount * (0.4 * v * rim[c] + 0.9 * far[i]))
-    const full = resize(mixed, 1, 0, w, h, width, height)
+    const mixed = near.map((v, i) => grade.glow * (0.4 * v * rim[c] + 0.9 * far[i]))
+    const full = resize(mixed, 1, 0, width, height, proxy.width, proxy.height)
     for (let i = 0; i < full.length; i++) glow[i * 3 + c] = full[i]
   }
-  return { glow, glowAmount: amount }
+  return glow
 }
 
-/** Bilinear resize of one channel of an interleaved image */
-function resize(
-  src: Float32Array,
-  channels: number,
-  channel: number,
-  width: number,
-  height: number,
-  w: number,
-  h: number
-): Float32Array {
-  const out = new Float32Array(w * h)
-  for (let y = 0; y < h; y++) {
-    const sy = clamp(((y + 0.5) * height) / h - 0.5, 0, height - 1)
-    const y0 = sy | 0
-    const y1 = Math.min(height - 1, y0 + 1)
-    const fy = sy - y0
-    for (let x = 0; x < w; x++) {
-      const sx = clamp(((x + 0.5) * width) / w - 0.5, 0, width - 1)
-      const x0 = sx | 0
-      const x1 = Math.min(width - 1, x0 + 1)
-      const fx = sx - x0
-      const at = (yy: number, xx: number) => src[(yy * width + xx) * channels + channel]
-      out[y * w + x] =
-        (at(y0, x0) * (1 - fx) + at(y0, x1) * fx) * (1 - fy) +
-        (at(y1, x0) * (1 - fx) + at(y1, x1) * fx) * fy
-    }
-  }
-  return out
+/** Film grain has this many clumps along the longest side, whatever the resolution */
+export const GRAIN_CELLS = 1500
+
+/** Repeatable noise in [-1, 1] for a whole-number position */
+function hash(x: number, y: number, seed: number): number {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177)
+  h = Math.imul(h ^ (h >>> 13), 1103515245)
+  return ((h ^ (h >>> 16)) & 0xffff) / 32767.5 - 1
+}
+
+/** Grain at a pixel: noise that is slightly soft, like clumps of silver */
+function grainAt(x: number, y: number, scale: number, seed: number): number {
+  const gx = (x + 0.5) * scale
+  const gy = (y + 0.5) * scale
+  const x0 = Math.floor(gx)
+  const y0 = Math.floor(gy)
+  const fx = gx - x0
+  const fy = gy - y0
+  return (
+    (hash(x0, y0, seed) * (1 - fx) + hash(x0 + 1, y0, seed) * fx) * (1 - fy) +
+    (hash(x0, y0 + 1, seed) * (1 - fx) + hash(x0 + 1, y0 + 1, seed) * fx) * fy
+  )
 }
 
 /** Fixed per-position noise in [0, 1) used to break up banding when rounding */
@@ -217,7 +143,8 @@ export function renderStrip(
   fullHeight = strip.height
 ): Uint8ClampedArray {
   const { data, width } = strip
-  const { gains, curve, detail, lut, vignette, depth } = grade
+  const { gains, curve, detail, lut, vignette, depth, grain } = grade
+  const grainScale = Math.min(1, GRAIN_CELLS / Math.max(strip.width, fullHeight))
   const { cells, glow } = base
   const out = new Uint8ClampedArray(data.length)
   const local = new Float64Array(CELL)
@@ -342,10 +269,18 @@ export function renderStrip(
           rgb[c] += light * Math.max(0, 1 - rgb[c])
         }
       }
-      const n = dither(x, y) - 0.5
-      out[i] = data[i] + (encodeSrgb(rgb[0]) - data[i]) * intensity + n
-      out[i + 1] = data[i + 1] + (encodeSrgb(rgb[1]) - data[i + 1]) * intensity + n
-      out[i + 2] = data[i + 2] + (encodeSrgb(rgb[2]) - data[i + 2]) * intensity + n
+      const red = encodeSrgb(rgb[0])
+      const green = encodeSrgb(rgb[1])
+      const blue = encodeSrgb(rgb[2])
+      let n = dither(x, y) - 0.5
+      if (grain > 0) {
+        // Strongest in the midtones, as on film
+        const y1 = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+        n += grainAt(x, y, grainScale, 0) * grain * intensity * (14 + 90 * y1 * (1 - y1))
+      }
+      out[i] = data[i] + (red - data[i]) * intensity + n
+      out[i + 1] = data[i + 1] + (green - data[i + 1]) * intensity + n
+      out[i + 2] = data[i + 2] + (blue - data[i + 2]) * intensity + n
       out[i + 3] = data[i + 3]
     }
   }

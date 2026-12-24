@@ -207,6 +207,8 @@ export interface Profile {
      * cloud and join the oranges; lower down they are foliage and join the greens.
      */
     yellow: { light: number; shade: number }
+    /** Black and white; colours only decide how light their greys are */
+    mono: boolean
   }
 }
 

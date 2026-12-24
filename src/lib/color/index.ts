@@ -1,20 +1,14 @@
-/**
- * Colour grading on a small pool of workers.
- *
- * A grade is solved once from a preview-sized photo, then rendered at any
- * resolution, so the exported file always matches what was on screen.
- */
+/** Colour grading on a small pool of workers. */
 import type { Pixels, Profile } from "./analysis"
-import type { SolvedGrade, WorkerRequest, WorkerResponse } from "./worker"
+import type { Grade } from "./grade"
+import type { BaseLayer } from "./render"
+import type { WorkerRequest, WorkerResponse, WorkerResult } from "./worker"
 
-export { designLook } from "./design"
-export type { Profile } from "./analysis"
-export type { SolvedGrade } from "./worker"
-
-type Result = Profile | SolvedGrade | Uint8ClampedArray
+export type { Pixels, Profile } from "./analysis"
+export type { Grade } from "./grade"
 
 interface Job {
-  resolve: (value: Result) => void
+  resolve: (value: WorkerResult) => void
   reject: (error: Error) => void
   worker: Worker
 }
@@ -53,45 +47,49 @@ function getWorker(index: number): Worker {
   return pool[index]
 }
 
-function post(index: number, request: WorkerRequest, transfer: Transferable[] = []) {
-  return new Promise<Result>((resolve, reject) => {
+function post<T extends WorkerResult>(
+  request: WorkerRequest,
+  transfer: Transferable[] = [],
+  lane = nextLane++ % POOL_SIZE
+): Promise<T> {
+  return new Promise<WorkerResult>((resolve, reject) => {
     const id = nextId++
-    const worker = getWorker(index)
+    const worker = getWorker(lane)
     jobs.set(id, { resolve, reject, worker })
     worker.postMessage({ id, request }, transfer)
-  })
+  }) as Promise<T>
 }
 
-const toPixels = ({ data, width, height }: ImageData): Pixels => ({
+export const toPixels = ({ data, width, height }: ImageData): Pixels => ({
   data: data as Uint8ClampedArray,
   width,
   height,
 })
 
-/** Start the workers ahead of time so the first grade isn't kept waiting. */
-export function warmUp(): void {
-  for (let i = 0; i < POOL_SIZE; i++) getWorker(i)
-}
-
-/** Measure the grade carried by a reference image. */
-export function measureLook(reference: ImageData): Promise<Profile> {
-  return post(0, { type: "measure", reference: toPixels(reference) }) as Promise<Profile>
-}
+/** Measure the grade carried by a reference picture. */
+export const measureLook = (reference: Pixels) =>
+  post<Profile>({ type: "measure", reference })
 
 /** Work out how to give `photo` the character of `look`. */
-export function solveGrade(photo: ImageData, look: Profile): Promise<SolvedGrade> {
-  return post(nextLane++ % POOL_SIZE, { type: "solve", photo: toPixels(photo), look }) as Promise<SolvedGrade>
+export const solveGrade = (photo: Pixels, look: Profile) =>
+  post<Grade>({ type: "solve", photo, look })
+
+/** Render a small picture. */
+export async function develop(photo: Pixels, grade: Grade): Promise<ImageData> {
+  const data = await post<Uint8ClampedArray<ArrayBuffer>>({ type: "develop", photo, grade })
+  return new ImageData(data, photo.width, photo.height)
 }
 
 /**
- * Grade everything on `source` and return it as a new canvas.
- * `intensity` runs from 0 (original) to 1 (full grade).
+ * Grade everything on `source` at full size. `sample` is a small copy of the same
+ * picture, enough to work out its large-scale light.
  */
-export async function renderGrade(
+export async function renderFullSize(
   source: HTMLCanvasElement,
-  solved: SolvedGrade,
-  intensity: number
+  sample: Pixels,
+  grade: Grade
 ): Promise<HTMLCanvasElement> {
+  const base = await post<BaseLayer>({ type: "base", photo: sample, grade })
   const { width, height } = source
   const input = source.getContext("2d")
   const canvas = document.createElement("canvas")
@@ -108,11 +106,11 @@ export async function renderGrade(
       const stripHeight = Math.min(rows, height - top)
       next += stripHeight
       const strip = toPixels(input.getImageData(0, top, width, stripHeight))
-      const pixels = (await post(
-        lane,
-        { type: "render", strip, solved, intensity, top, fullHeight: height },
-        [strip.data.buffer as ArrayBuffer]
-      )) as Uint8ClampedArray<ArrayBuffer>
+      const pixels = await post<Uint8ClampedArray<ArrayBuffer>>(
+        { type: "render", strip, grade, base, top, fullHeight: height },
+        [strip.data.buffer as ArrayBuffer],
+        lane
+      )
       output.putImageData(new ImageData(pixels, width, stripHeight), 0, top)
     }
   }
