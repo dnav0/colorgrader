@@ -2,7 +2,7 @@
 
 Match any photo to a look you like, in seconds. Drop in a photo, pick a reference look, and colorgrader transfers the grade — in the browser, with a live intensity slider and one-click export.
 
-**Status:** live at [colorgrader.vercel.app](https://colorgrader.vercel.app).
+**Status:** live at [colorgrader.app](https://colorgrader.app).
 
 ![React](https://img.shields.io/badge/React-20232a?logo=react&logoColor=61dafb)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
