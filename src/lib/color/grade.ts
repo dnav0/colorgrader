@@ -268,6 +268,13 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
   const ratio = clamp(look.chroma / Math.max(0.012, photo.chroma), 0.15, 3)
   const saturation = clamp(Math.pow(ratio, ratio < 1 ? 0.6 : 0.45), 0.35, 1.45)
   const shapes = look.design?.colours
+  // Next to real greens, bright yellow is sunlit leaves rather than evening light
+  const [yellows, greens] = [photo.sectors[3], photo.sectors[4]]
+  const foliage = smoothstep(
+    0.02,
+    0.08,
+    greens.mass + (yellows.hue > -0.09 ? yellows.mass : 0)
+  )
   // In a close portrait, pinks are flushed skin and lips rather than a sunset
   const portrait = smoothstep(0.05, 0.16, photo.skin.mass)
 
@@ -323,6 +330,15 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
       // very faintest are left alone, so greys stay grey.
       const faint = smoothstep(0.004, 0.02, c) * (1 - smoothstep(0.035, 0.1, c))
 
+      // Signal yellow, as on shirts, taxis and signs: bright and far more vivid than
+      // any leaf, though its hue is close to green
+      const signalYellow = look.design
+        ? smoothstep(0.11, 0.16, c) *
+          smoothstep(1.26, 1.48, h) *
+          (1 - smoothstep(1.95, 2.13, h))
+        : 0
+      const yellowness = look.design ? Math.max(0, 1 - Math.abs(h - Math.PI / 2) / (Math.PI / 6)) : 0
+
       for (let i = 0; i < N; i++) {
         const L = i / (N - 1)
         const skin = skinWeight(L, a, b)
@@ -341,6 +357,7 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
           const held =
             full <= knee ? full : knee + (cap - knee) * Math.tanh((full - knee) / (cap - knee))
           gain = c > 1e-5 ? held / c : 1
+          gain += (1 - gain) * 0.85 * signalYellow * smoothstep(0.55, 0.7, L)
         }
         if (gain > 1 && !shapes) gain = 1 + (gain - 1) * (1 - 0.75 * smoothstep(0.08, 0.24, c))
         const own = L > 0.02 ? c / L : 0
@@ -360,8 +377,15 @@ function buildLut(photo: Profile, look: Profile, moody: number): Float32Array {
         gain *= 1 - 0.65 * (1 - smoothstep(0.03, 0.26, L)) * (1 - 0.7 * skin)
 
         // Skin keeps its hue, and stray reds and yellows ease towards healthy
+        let shift = hueShift
+        if (look.design && yellowness > 0) {
+          const { light, shade } = look.design.yellow
+          const sun = smoothstep(0.64, 0.82, L) * (1 - foliage)
+          shift += (shade + (light - shade) * sun) * yellowness * vivid
+          shift *= 1 - signalYellow * smoothstep(0.55, 0.7, L)
+        }
         const turn =
-          hueShift * (1 - 0.9 * skin) + 0.3 * (SKIN_HUE - Math.atan2(b, a)) * skin
+          shift * (1 - 0.9 * skin) + 0.3 * (SKIN_HUE - Math.atan2(b, a)) * skin
         const cos = Math.cos(turn) * gain
         const sin = Math.sin(turn) * gain
         let na = a * cos - b * sin

@@ -202,6 +202,11 @@ export interface Profile {
     mood: number
     /** Large-scale contrast: light areas come forward, shade falls back (0-1) */
     depth: number
+    /**
+     * Rotation of yellows, in radians. In the light they are sun, sand and lit
+     * cloud and join the oranges; lower down they are foliage and join the greens.
+     */
+    yellow: { light: number; shade: number }
   }
 }
 

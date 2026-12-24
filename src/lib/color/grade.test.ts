@@ -183,7 +183,8 @@ describe("colour grade", () => {
 
     it("deepens a phone-blue sky without draining it", () => {
       expect(after(0).L).toBeLessThan(before(0).L)
-      expect(after(0).chroma).toBeGreaterThan(before(0).chroma * 0.7)
+      // Relative to lightness: a deeper blue holds less colour in absolute terms
+      expect(after(0).chroma / after(0).L).toBeGreaterThan((before(0).chroma / before(0).L) * 0.8)
       expect(after(0).chroma).toBeLessThan(0.13)
       expect(after(0).hue).toBeGreaterThan(-140)
       expect(after(0).hue).toBeLessThan(-95)
@@ -191,13 +192,14 @@ describe("colour grade", () => {
 
     it("calms neon foliage without turning it brown or grey", () => {
       expect(after(1).chroma).toBeLessThan(before(1).chroma * 0.85)
-      expect(after(1).chroma).toBeGreaterThan(0.06)
+      // Greens in the cinematic references average 0.04
+      expect(after(1).chroma).toBeGreaterThan(0.045)
       expect(after(1).hue).toBeGreaterThan(98)
     })
 
     it("does not turn flushed skin pink", () => {
       const face = picture([[240, 178, 172], GREY, [235, 235, 235], [40, 40, 40]])
-      for (const look of CINEMATIC_LOOKS.slice(0, 3)) {
+      for (const look of CINEMATIC_LOOKS.filter((l) => l.name !== "Blackout")) {
         const graded = { ...face, data: grade(face, designLook(look.design!)).data }
         const was = blockColour(face, 0)
         const now = blockColour(graded, 0)
@@ -232,6 +234,16 @@ describe("colour grade", () => {
       expect(lamp && Math.max(...lamp)).toBeGreaterThan(0.02)
       const coatInSnow = scene(250, [40, 25])
       expect(coatInSnow ? Math.max(...coatInSnow) : 0).toBeLessThan(0.005)
+    })
+
+    it("keeps a bright yellow shirt yellow, even next to greenery", () => {
+      const street = picture([[245, 205, 40], PHONE_GRASS, SKIN[1], GREY, [235, 235, 235], [40, 40, 40]])
+      for (const look of CINEMATIC_LOOKS.filter((l) => l.name !== "Blackout")) {
+        const graded = { ...street, data: grade(street, designLook(look.design!)).data }
+        // Pure yellow is 110 degrees in OKLCH; beyond that it turns lime
+        expect(blockColour(graded, 0).hue, look.name).toBeLessThan(110)
+        expect(blockColour(graded, 0).chroma, look.name).toBeGreaterThan(0.08)
+      }
     })
 
     it("leaves skin natural", () => {
